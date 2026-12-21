@@ -63,5 +63,14 @@
 - **Scope**: Verified Web, Windows x64 Desktop (`.exe`), and Android APK state including in-app vertical wheel/touchpad scrolling restoration (`c70b1b5`) and mobile bottom navigation bar centering & `Settings` label restoration prior to A/B stress testing and security red-team auditing.
 - **Triple Checkpoint Invariant**: Never remove, overwrite, or modify Checkpoint 1 (`v2.0.0-stable-milestone`), Checkpoint 2 (`v3.0.0-stable-milestone`), or Checkpoint 3 (`v3.1.0-pre-testing-checkpoint`) tags or archive/bundle files in `checkpoints/`.
 
+## 14. Quota-Safe Single-Point Execution & Approval Gate
+- **One Point at a Time**: Never run parallel multi-point swarms or batch-fix multiple items/vulnerabilities simultaneously. Plan, implement, and verify strictly **one** point at a time.
+- **Approval Gate Between Points**: After completing and verifying one point, stop and ask for explicit user approval confirming sufficient 5-hour quota/credits before starting the next point (allowing the user to hibernate/pause safely if quota is low).
+- **Never Kill Teamwork or Subagents for Pacing**: When running a `/teamwork` task, never call `manage_subagents` (`kill` / `kill_all`) on the `teamwork` agent or its subagents to pause work. Instruct Teamwork to run strictly 1 point at a time and hold in a paused/semi-active idle state (costing zero tokens while waiting) after each point until the user explicitly approves starting the next point.
 
 
+
+## 15. Build Artifact Segregation (`initial-builds/` vs `optimized-builds/`) & Post-P25 Pre-Commit Double Verification
+- **Initial Baseline Builds (`initial-builds/`)**: The former `release-builds/` staging folder is renamed to `initial-builds/` and holds the pre-hardening working `.apk` and `.exe` binaries (`AIO-Calender-MK2.apk`, `AIO-Calender-MK2-Portable.exe`, `AIO-Calender-MK2-Setup.exe`). Never overwrite, modify, or delete `initial-builds/` during or after `P01`–`P25` so clean regression testing and rollback remain intact.
+- **Post-P25 Optimized Rebuilds (`optimized-builds/`)**: Once all `P01`–`P25` remediations are completed and verified, generate all rebuilt `.apk` and `.exe` production binaries exclusively in a separate `optimized-builds/` folder without touching `initial-builds/`. Both `initial-builds/` and `optimized-builds/` must remain ignored in `.gitignore` and `.vercelignore`.
+- **Post-P25 Pre-Commit Double Verification Gate**: Before committing and pushing the completed `P01`–`P25` codebase to GitHub, execute **two independent full verification passes** (ESLint, Web unit/E2E tests, Vite production build, Firestore rules dual-DB tests, Cargo check/clippy/test, Android Gradle checks, secret/credential scan, and `git status` / `git diff` audit) while strictly enforcing all core invariants (`GEMINI.md` Rules 1–15).

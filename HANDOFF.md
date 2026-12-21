@@ -339,3 +339,48 @@ git checkout v3.1.0-pre-testing-checkpoint
 # Restore from local Git bundle if git remote is unavailable
 git clone checkpoints/aio-calender-mk2-backup-v3.1-pre-testing.bundle aio-calender-mk2-restored
 ```
+
+---
+
+## 15. P09 Security Hardening & Verification Update (Firestore Rules, Client Sanitization, and Spec Alignment)
+- **Corrective Clarification for Section 4 (Line 116)**: Historical Section 4.2 noted field-level validation of class slots (`day`, `startTime`, `endTime`, `courseCode`) inside `firestore.rules`. Because Firestore Security Rules CEL cannot iterate over dynamic map keys (`schedules`) or variable-length lists (`tasks`) inside a monolithic `/users/{userId}` document, `firestore.rules` enforces all CEL-expressible top-level and fixed-map invariants while pairing with client-side ingestion and write sanitization in `web/src/sanitize.js` and `web/src/App.jsx` (preventing malformed/poisoned payloads from crashing React rendering).
+- **`firestore.rules` Hardening (`P09` + overlapping `P12`, `P20`, `P22`)**:
+  - Deleted duplicate legacy rules file `DRAFT_firestore.rules`.
+  - Replaced the permissive 18-field top-level schema with a strict 9-field allowlist (`schedules`, `tasks`, `notifSettings`, `email`, `displayName`, `photoURL`, `uid`, `updatedAt`, `createdAt`), completely removing unused 50-key bloat maps (`settings`, `preferences`, `metadata`) and 6 unused scalar fields (`activeSemester`, `theme`, `status`, `lastLogin`, `name`, `id`).
+  - Enforced strict 6-key schema, types, and enum values on `notifSettings` (`classNotifs`, `classLeadTime`, `taskNotifs`, `taskLeadTime`, `taskRepeatFrequency`, `vibrateEnabled`).
+  - Enforced `uid` and `createdAt` immutability on `update` (including full-document overwrites without `{ merge: true }`, `P12`), `userId` length/charset validation (`^[a-zA-Z0-9_\-]+$`, 1–128 chars, `P20`), and `email` token-claim + `https://` `photoURL` validation (`P22`).
+- **Paired Client Sanitization (`web/src/sanitize.js`, `web/src/App.jsx`, `web/tests/sanitizers.test.js`)**:
+  - Added strict ingestion/write sanitizers (`sanitizeSchedules`, `sanitizeTasks`, `sanitizeNotifSettings`, `sanitizeClassEntry`, `sanitizeTaskEntry`, `isForbiddenKey`) enforcing `30` semesters, `250` classes/semester, `500` tasks, `FORBIDDEN_KEYS` (`__proto__`, `constructor`, `prototype`) rejection, and `Object.hasOwn` guards.
+- **Dual-Database Local Emulator Verification (`npm run test:rules`)**:
+  - Verified `firestore.rules` via `firestore.rules.test.ts` on the Firebase Local Emulator against **both** `(default)` and `ai-studio-aiocalender-62e59b5f-324d-498b-8697-7b3619f93095` (`firebase.json` multi-DB target), paired with `web` ESLint, unit tests, and Vite production build.
+
+
+---
+
+## 16. P12 Independent Audit & Dual-DB Immutability Verification Update (`uid` & `createdAt`)
+- **Rules & Client Compatibility Audit**: Confirmed `firestore.rules` (`uidUnchanged()`, `uidNotModified()`, `createdAtNotModified()`, `isOwner()`, `isValidUserWorkspace()`) prevents `C05` full-overwrite `uid` stripping, `deleteField()`/REST field removal, `uid` mutation/spoofing/nullification, and `createdAt` mutation, stripping, type-swapping (`Timestamp` <-> ISO string), and retroactive injection, while safely supporting `C03` legacy/cold-start docs (merge updates without `uid` and owner `uid` backfill) and all `web/src/App.jsx` (`setDoc(..., { merge: true })`) write paths.
+- **Expanded Dual-DB Emulator Coverage (`firestore.rules.test.ts`)**: Added full dual-DB parity assertions across both `(default)` (`10/10` original + `103/103` extended) and `ai-studio-aiocalender-62e59b5f-324d-498b-8697-7b3619f93095` (`89/89`), covering `C03` legacy lifecycle + backfill, `C05` stripping/`deleteField()`/REST field-removal/`null`, positive full-overwrite controls preserving `uid` + `createdAt`, and `createdAt` immutability across ISO strings and `Timestamp`/`Date` values.
+
+
+---
+
+## 17. Build Folder Segregation (`initial-builds/` vs `optimized-builds/`) & Post-P25 Commit Policy
+- **Baseline Fallback Builds (`initial-builds/`)**: Renamed from legacy `release-builds/` to preserve the existing verified working `.apk` and `.exe` binaries (`AIO-Calender-MK2.apk`, `AIO-Calender-MK2-Portable.exe`, `AIO-Calender-MK2-Setup.exe`) untouched for A/B comparison testing and safe fallback.
+- **Post-P25 Rebuilt Binaries (`optimized-builds/`)**: After completing and verifying all `P01`–`P25` fixes, `npm run build:mobile`, `npm --prefix mobile run build`, and `npm --prefix desktop run build` copy newly built binaries into `optimized-builds/` without modifying `initial-builds/`. Both folders remain excluded from Git and Vercel via `.gitignore` and `.vercelignore`.
+- **Post-P25 Double Verification Before GitHub Commit**: Prior to committing/pushing finalized `P01`–`P25` code changes to GitHub, run two independent full verification passes covering all platforms, security/secret scans (Rule 11), and all `GEMINI.md` project guardrails.
+
+
+---
+
+## 18. P20, P21, and P22 Hardening & Verification Closure
+- **`P20` (`firebase-blueprint.json` Sync & Dual-DB `128`-char `userId` Boundary Tests)**:
+  - Synchronized `firebase-blueprint.json` (`UserWorkspace` with `"additionalProperties": false`) to the strict 9-field schema (`schedules`, `tasks`, `notifSettings`, `email`, `displayName`, `photoURL`, `uid`, `updatedAt`, `createdAt`) and strict 6-key `notifSettings` object (`classNotifs`, `classLeadTime`, `taskNotifs`, `taskLeadTime`, `taskRepeatFrequency`, `vibrateEnabled`), matching `firestore.rules` and `security_spec.md` (`9` top-level fields, `6` `notifSettings` keys).
+  - Added positive exact-boundary `128`-character `userId` (`[a-zA-Z0-9_-]`) `create`, `read`, and `merge-update` acceptance tests in `firestore.rules.test.ts` alongside `129`-character and invalid-charset rejections across both `(default)` and Named DB (`ai-studio-aiocalender-62e59b5f-324d-498b-8697-7b3619f93095`).
+- **`P21` (`clampGridDay` / `resolvedGridDay` Headless Chrome CDP E2E & Parity)**:
+  - Verified `web/src/App.jsx` (`clampGridDay`, `resolvedGridDay`) and `web/src/sanitize.js` end-to-end on built `web/dist/` via headless Chrome CDP against local `vite preview` (with CDP `Fetch` isolation blocking external network requests) across `768x1024` and `390x844` viewports: switching `🎯 Tasks` (`'Sunday'`) -> `📚 Lectures` clamps `<select>` to `'Monday'` with `1` visible day column (`0` empty grids), and cold loading/reloading under an emulated Sunday clock (`2026-12-13T12:00:00`) opens `Lectures` on `'Monday'` with `1` visible day column.
+  - Verified `web/tests/sanitizers.test.js` (`clampGridDay` coverage), `web/tests/configHeaders.test.js` (`web/dist/` <-> `mobile/android/app/src/main/assets/public/` byte-for-byte Capacitor parity), `eslint`, and `web` unit tests (`41/41`).
+- **`P22` (Dual-DB `email` Claim & `photoURL` Scheme Parity Tests)**:
+  - Expanded `firestore.rules.test.ts` across both `(default)` and Named DB (`ai-studio-aiocalender-62e59b5f-324d-498b-8697-7b3619f93095`) to assert that omitting the `email` claim in `request.auth.token` rejects non-empty `email` on `create` and `update` while accepting `email: ''` and `photoURL: ''`, and added explicit Named-DB assertions for `http://` `photoURL` rejection plus `email: ''`, `photoURL: ''`, matching `email`, and `https://` `photoURL` acceptance.
+  - Verified full dual-DB Firestore Local Emulator rules suite (`npm run test:rules`): `10/10` original + `113/113` extended (`(default)`) + `100/100` Named DB assertions pass.
+- **Live Deployment & Compatibility Boundary (`firebase-tools` Logged Out)**:
+  - `npx -y firebase-tools@latest login:list --non-interactive` reports `! No authorized accounts, run "firebase login"`. Accordingly, the live `Deveshchavda207@gmail.com` document compatibility check and `firebase deploy --only firestore:rules` remain queued for the post-`P25` live deploy phase (`B6`).

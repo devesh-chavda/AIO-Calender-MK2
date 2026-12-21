@@ -29,7 +29,7 @@ export class ErrorBoundary extends Component {
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
               An unexpected error occurred while loading the view.
             </p>
-            {this.state.error?.message && (
+            {typeof this.state.error?.message === 'string' && this.state.error.message && (
               <div className="p-3 mb-6 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg text-xs font-mono text-red-700 dark:text-red-400 text-left overflow-auto max-h-32">
                 {this.state.error.message}
               </div>

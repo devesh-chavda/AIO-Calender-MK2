@@ -10,6 +10,8 @@ mobile/
 desktop/
 release-apk/
 release-builds/
+initial-builds/
+optimized-builds/
 *.apk
 *.aab
 *.exe

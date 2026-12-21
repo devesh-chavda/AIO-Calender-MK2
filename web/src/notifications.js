@@ -4,15 +4,25 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 // Native AIOAlarm Plugin (powered by Android AlarmManager.setAlarmClock)
 const AIOAlarm = registerPlugin('AIOAlarm');
 
+// Safety headroom below Android's per-UID 500-alarm limit
+export const MAX_NATIVE_ALARMS = 400;
+
+// Dedicated negative test alarm namespace disjoint from regular positive alarm IDs [1000, 1999990999]
+export const TEST_ALARM_ID = -99999;
+
 // Web fallback timer IDs when running in browser
 let webTimers = [];
 
 /**
  * Converts any string or timestamp ID into a safe positive 32-bit integer (1,000 .. 2,000,000,000).
  */
-function toSafe32BitId(seedString) {
+export function toSafe32BitId(seedString) {
   let hash = 2166136261;
-  const str = String(seedString);
+  const str = typeof seedString === 'string'
+    ? seedString
+    : (typeof seedString === 'number' && Number.isFinite(seedString)) || typeof seedString === 'boolean'
+      ? String(seedString)
+      : '';
   for (let i = 0; i < str.length; i++) {
     hash ^= str.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
@@ -21,7 +31,8 @@ function toSafe32BitId(seedString) {
   return positive + 1000;
 }
 
-function formatLeadLabel(minutes) {
+export function formatLeadLabel(minutes) {
+  if (!Number.isFinite(minutes) || minutes < 0) return '10 mins';
   if (minutes >= 10080) return '1 week';
   if (minutes >= 1440) return `${Math.round(minutes / 1440)} day${minutes >= 2880 ? 's' : ''}`;
   if (minutes >= 60) return `${Math.round(minutes / 60)} hour${minutes >= 120 ? 's' : ''}`;
@@ -86,7 +97,7 @@ export async function getNotificationStatus() {
       exactAlarmStatus: 'web-timer',
       isBatteryIgnored: true,
       manufacturer: 'browser',
-      model: navigator.userAgent,
+      model: typeof navigator !== 'undefined' ? navigator.userAgent : '',
     };
   }
 
@@ -185,7 +196,10 @@ export async function openAutostartSettings() {
  * Computes the next 4 weekly occurrences of a class lecture reminder
  * using local timezone and exact lead-time calculation.
  */
-function getUpcomingLectureTriggers(lecture, leadMinutes, weeksToSchedule = 4) {
+export function getUpcomingLectureTriggers(lecture, leadMinutes, weeksToSchedule = 4, now = new Date()) {
+  if (!lecture || typeof lecture !== 'object' || Array.isArray(lecture)) return [];
+  if (typeof lecture.startTime !== 'string') return [];
+
   const dayMap = {
     sunday: 0,
     sun: 0,
@@ -203,37 +217,39 @@ function getUpcomingLectureTriggers(lecture, leadMinutes, weeksToSchedule = 4) {
     sat: 6,
   };
 
-  const rawDay = String(lecture.day || '').trim().toLowerCase();
-  const targetDayIndex = dayMap[rawDay];
-  if (targetDayIndex === undefined || !lecture.startTime) return [];
+  const rawDay = typeof lecture.day === 'string' ? lecture.day.trim().toLowerCase() : '';
+  const targetDayIndex = Object.hasOwn(dayMap, rawDay) ? dayMap[rawDay] : undefined;
+  if (targetDayIndex === undefined) return [];
 
-  const timeParts = String(lecture.startTime).trim().split(':').map(Number);
-  const startHour = timeParts[0];
-  const startMinute = timeParts[1];
-  if (Number.isNaN(startHour) || Number.isNaN(startMinute)) return [];
+  const timeMatch = /^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(lecture.startTime.trim());
+  if (!timeMatch) return [];
 
-  const now = new Date();
+  const startHour = Number(timeMatch[1]);
+  const startMinute = Number(timeMatch[2]);
+  const safeLead = Number.isFinite(leadMinutes) && leadMinutes >= 0 ? leadMinutes : 10;
+
+  const refNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   const results = [];
 
   for (let weekOffset = 0; weekOffset < weeksToSchedule; weekOffset++) {
-    const classDate = new Date(now);
-    const currentDayIndex = now.getDay();
+    const classDate = new Date(refNow);
+    const currentDayIndex = refNow.getDay();
     let daysUntil = (targetDayIndex - currentDayIndex + 7) % 7;
     daysUntil += weekOffset * 7;
 
-    classDate.setDate(now.getDate() + daysUntil);
+    classDate.setDate(refNow.getDate() + daysUntil);
     classDate.setHours(startHour, startMinute, 0, 0);
 
-    const triggerDate = new Date(classDate.getTime() - leadMinutes * 60 * 1000);
+    const triggerDate = new Date(classDate.getTime() - safeLead * 60 * 1000);
 
-    if (triggerDate > now) {
+    if (triggerDate > refNow) {
       results.push({ triggerDate, classDate, isImmediateCatchup: false });
-    } else if (weekOffset === 0 && classDate > now) {
+    } else if (weekOffset === 0 && classDate > refNow) {
       // Class starts later today, inside the lead window.
       // Schedule an immediate heads-up in 10 seconds.
-      const catchupDate = new Date(now.getTime() + 10 * 1000);
+      const catchupDate = new Date(refNow.getTime() + 10 * 1000);
       if (catchupDate < classDate) {
-        const minsLeft = Math.max(1, Math.round((classDate.getTime() - now.getTime()) / 60000));
+        const minsLeft = Math.max(1, Math.round((classDate.getTime() - refNow.getTime()) / 60000));
         results.push({ triggerDate: catchupDate, classDate, isImmediateCatchup: true, minsLeft });
       }
     }
@@ -242,20 +258,19 @@ function getUpcomingLectureTriggers(lecture, leadMinutes, weeksToSchedule = 4) {
   return results;
 }
 
-// 3. The Master Sync Engine (Bypasses Android Doze & Aggressive Power-Saving)
-export async function syncAllAlarms(classes, tasks, settings) {
-  if (!settings) return [];
+/**
+ * Pure alarm plan builder for classes and tasks, sorted chronologically ascending.
+ */
+export function buildAlarmPlan(classes, tasks, settings, now = new Date()) {
+  if (!settings || typeof settings !== 'object') return [];
 
-  // Clear any existing web fallback timers
-  webTimers.forEach((t) => clearTimeout(t));
-  webTimers = [];
-
+  const refNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   const newAlarms = [];
   const usedIds = new Set();
 
   const allocateId = (key) => {
     let id = toSafe32BitId(key);
-    while (usedIds.has(id)) {
+    while (usedIds.has(id) || id === TEST_ALARM_ID || id <= 0) {
       id = ((id + 1) % 1999990000) + 1000;
     }
     usedIds.add(id);
@@ -267,24 +282,39 @@ export async function syncAllAlarms(classes, tasks, settings) {
 
   // A. Process Classes when "Lecture Alerts" checkbox is checked
   if (settings.classNotifs && Array.isArray(classes) && classes.length > 0) {
-    const leadTime = parseInt(settings.classLeadTime || '10', 10);
+    const rawClassLead = typeof settings.classLeadTime === 'string' || (typeof settings.classLeadTime === 'number' && Number.isFinite(settings.classLeadTime))
+      ? settings.classLeadTime
+      : '10';
+    const parsedLead = Number.parseInt(rawClassLead, 10);
+    const leadTime = Number.isFinite(parsedLead) && parsedLead >= 0 ? parsedLead : 10;
 
     classes.forEach((lecture) => {
-      const triggers = getUpcomingLectureTriggers(lecture, leadTime, 4);
+      if (!lecture || typeof lecture !== 'object') return;
+      const triggers = getUpcomingLectureTriggers(lecture, leadTime, 4, refNow);
+      if (triggers.length === 0) return;
+
+      const buildingStr = typeof lecture.building === 'string' ? lecture.building : '';
+      const roomStr = typeof lecture.room === 'string' || typeof lecture.room === 'number' ? String(lecture.room) : '';
       const locationStr = [
-        lecture.building,
-        lecture.room ? `Room ${lecture.room}` : '',
+        buildingStr,
+        roomStr ? `Room ${roomStr}` : '',
       ]
         .filter(Boolean)
         .join(' • ') || 'TBA';
 
+      const courseCode = typeof lecture.courseCode === 'string' ? lecture.courseCode : '';
+      const courseName = typeof lecture.courseName === 'string' && lecture.courseName ? lecture.courseName : 'Class';
+      const safeLectureId = typeof lecture.id === 'string' || (typeof lecture.id === 'number' && Number.isFinite(lecture.id))
+        ? lecture.id
+        : courseName;
+
       triggers.forEach((item, idx) => {
-        const id = allocateId(`class-${lecture.id}-${idx}-${item.triggerDate.getTime()}`);
+        const id = allocateId(`class-${safeLectureId}-${idx}-${item.triggerDate.getTime()}`);
         const minsText = item.isImmediateCatchup ? `${item.minsLeft} mins` : `${leadTime} mins`;
 
         newAlarms.push({
           id,
-          title: `📚 Class: ${lecture.courseCode ? `${lecture.courseCode} - ` : ''}${lecture.courseName}`,
+          title: `📚 Class: ${courseCode ? `${courseCode} - ` : ''}${courseName}`,
           body: `Starts in ${minsText} (${lecture.startTime}) at ${locationStr}`,
           channelId: activeChannel,
           schedule: {
@@ -303,30 +333,37 @@ export async function syncAllAlarms(classes, tasks, settings) {
 
   // B. Process Tasks when "Task & Assignment Alerts" checkbox is checked
   if (settings.taskNotifs && Array.isArray(tasks) && tasks.length > 0) {
-    const taskLead = parseInt(settings.taskLeadTime || '60', 10);
-    const repeatFreq = settings.taskRepeatFrequency || 'once';
-    const now = new Date();
+    const rawTaskLead = typeof settings.taskLeadTime === 'string' || (typeof settings.taskLeadTime === 'number' && Number.isFinite(settings.taskLeadTime))
+      ? settings.taskLeadTime
+      : '60';
+    const parsedTaskLead = Number.parseInt(rawTaskLead, 10);
+    const taskLead = Number.isFinite(parsedTaskLead) && parsedTaskLead >= 0 ? parsedTaskLead : 60;
+    const repeatFreq = typeof settings.taskRepeatFrequency === 'string' ? settings.taskRepeatFrequency : 'once';
 
     tasks.forEach((task) => {
-      if (task.completed || !task.due || !task.time) return;
+      if (!task || typeof task !== 'object') return;
+      if (task.completed || typeof task.due !== 'string' || typeof task.time !== 'string') return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(task.due.trim())) return;
+      if (!/^([01]?\d|2[0-3]):([0-5]\d)$/.test(task.time.trim())) return;
 
-      const dueDate = new Date(`${task.due}T${task.time}:00`);
-      if (Number.isNaN(dueDate.getTime()) || dueDate <= now) return;
+      const normalizedTime = task.time.trim().padStart(5, '0');
+      const dueDate = new Date(`${task.due.trim()}T${normalizedTime}:00`);
+      if (Number.isNaN(dueDate.getTime()) || dueDate <= refNow) return;
 
       const triggerTimestamps = new Map();
 
       // 1. Primary lead-time alert
       const primaryTrigger = new Date(dueDate.getTime() - taskLead * 60 * 1000);
-      if (primaryTrigger > now) {
+      if (primaryTrigger > refNow) {
         triggerTimestamps.set(primaryTrigger.getTime(), formatLeadLabel(taskLead));
       } else {
         const fifteenMinBefore = new Date(dueDate.getTime() - 15 * 60 * 1000);
-        if (fifteenMinBefore > now) {
+        if (fifteenMinBefore > refNow) {
           triggerTimestamps.set(fifteenMinBefore.getTime(), '15 mins');
         } else {
-          const catchup = new Date(now.getTime() + 15 * 1000);
+          const catchup = new Date(refNow.getTime() + 15 * 1000);
           if (catchup < dueDate) {
-            const minsRemaining = Math.max(1, Math.round((dueDate.getTime() - now.getTime()) / 60000));
+            const minsRemaining = Math.max(1, Math.round((dueDate.getTime() - refNow.getTime()) / 60000));
             triggerTimestamps.set(catchup.getTime(), `${minsRemaining} mins`);
           }
         }
@@ -336,7 +373,7 @@ export async function syncAllAlarms(classes, tasks, settings) {
       if (repeatFreq === 'hourly') {
         for (let h = 1; h <= 6; h++) {
           const hourlyTime = new Date(dueDate.getTime() - h * 60 * 60 * 1000);
-          if (hourlyTime > now && hourlyTime >= primaryTrigger) {
+          if (hourlyTime > refNow && hourlyTime >= primaryTrigger) {
             triggerTimestamps.set(hourlyTime.getTime(), `${h} hour${h > 1 ? 's' : ''}`);
           }
         }
@@ -348,7 +385,7 @@ export async function syncAllAlarms(classes, tasks, settings) {
           [9, 20].forEach((digestHour) => {
             const digestDate = new Date(dayBase);
             digestDate.setHours(digestHour, 0, 0, 0);
-            if (digestDate > now && digestDate < dueDate && digestDate >= primaryTrigger) {
+            if (digestDate > refNow && digestDate < dueDate && digestDate >= primaryTrigger) {
               const hoursLeft = Math.max(1, Math.round((dueDate.getTime() - digestDate.getTime()) / 3600000));
               const label = hoursLeft >= 24 ? `${Math.round(hoursLeft / 24)}d` : `${hoursLeft}h`;
               if (!triggerTimestamps.has(digestDate.getTime())) {
@@ -359,13 +396,20 @@ export async function syncAllAlarms(classes, tasks, settings) {
         }
       }
 
+      const taskType = typeof task.type === 'string' && task.type ? task.type : 'Task';
+      const taskTitle = typeof task.title === 'string' && task.title ? task.title : 'Untitled Task';
+      const taskLocation = typeof task.location === 'string' ? task.location : '';
+      const safeTaskId = typeof task.id === 'string' || (typeof task.id === 'number' && Number.isFinite(task.id))
+        ? task.id
+        : taskTitle;
+
       triggerTimestamps.forEach((timeLabel, ts) => {
         const triggerDate = new Date(ts);
-        const id = allocateId(`task-${task.id}-${ts}`);
+        const id = allocateId(`task-${safeTaskId}-${ts}`);
         newAlarms.push({
           id,
-          title: `🎯 ${task.type || 'Task'}: ${task.title}`,
-          body: `Due in ${timeLabel} (${task.due} at ${task.time})${task.location ? ` • ${task.location}` : ''}`,
+          title: `🎯 ${taskType}: ${taskTitle}`,
+          body: `Due in ${timeLabel} (${task.due} at ${task.time})${taskLocation ? ` • ${taskLocation}` : ''}`,
           channelId: activeChannel,
           schedule: {
             at: triggerDate,
@@ -383,22 +427,70 @@ export async function syncAllAlarms(classes, tasks, settings) {
 
   // Sort chronologically
   newAlarms.sort((a, b) => a.schedule.at.getTime() - b.schedule.at.getTime());
+  return newAlarms;
+}
+
+/**
+ * Caps native Android alarm payloads to the chronologically earliest future alarms (<= MAX_NATIVE_ALARMS).
+ */
+export function capNativeAlarms(alarms, wantsVibration = true, maxCount = MAX_NATIVE_ALARMS, nowMs = Date.now()) {
+  if (!Array.isArray(alarms) || typeof maxCount !== 'number' || !Number.isFinite(maxCount) || maxCount <= 0) return [];
+
+  const safeNowMs = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  const toSafeString = (val, fallback = '') => {
+    if (typeof val === 'string') return val;
+    if ((typeof val === 'number' && Number.isFinite(val)) || typeof val === 'boolean') {
+      return String(val);
+    }
+    return fallback;
+  };
+
+  return alarms
+    .filter((a) => (
+      a &&
+      typeof a === 'object' &&
+      a.schedule &&
+      typeof a.schedule === 'object' &&
+      a.schedule.at instanceof Date &&
+      Number.isFinite(a.schedule.at.getTime()) &&
+      a.schedule.at.getTime() > safeNowMs
+    ))
+    .sort((a, b) => a.schedule.at.getTime() - b.schedule.at.getTime())
+    .slice(0, maxCount)
+    .map((a) => {
+      const rawCategory = a.extra && typeof a.extra === 'object' ? a.extra.category : undefined;
+      const safeCategory = toSafeString(rawCategory, '') || 'Lecture';
+      return {
+        id: a.id,
+        title: toSafeString(a.title, ''),
+        body: toSafeString(a.body, ''),
+        triggerTimeMs: a.schedule.at.getTime(),
+        vibrate: Boolean(wantsVibration),
+        category: safeCategory,
+      };
+    });
+}
+
+// 3. The Master Sync Engine (Bypasses Android Doze & Aggressive Power-Saving)
+export async function syncAllAlarms(classes, tasks, settings) {
+  if (!settings) return [];
+
+  // Clear any existing web fallback timers
+  webTimers.forEach((t) => clearTimeout(t));
+  webTimers = [];
+
+  const now = new Date();
+  const newAlarms = buildAlarmPlan(classes, tasks, settings, now);
+  const wantsVibration = settings.vibrateEnabled !== false;
 
   // C. Schedule through Native Alarm Clock (Bypasses Android Doze and OEM Throttling)
   if (Capacitor.isNativePlatform()) {
     try {
       await setupNotifications();
 
-      // 1. Arm using native AlarmManager.setAlarmClock()
+      // 1. Arm using native AlarmManager.setAlarmClock() (capped to MAX_NATIVE_ALARMS = 400)
       if (AIOAlarm && typeof AIOAlarm.scheduleAlarms === 'function') {
-        const nativeAlarmsPayload = newAlarms.map((a) => ({
-          id: a.id,
-          title: a.title,
-          body: a.body,
-          triggerTimeMs: a.schedule.at.getTime(),
-          vibrate: wantsVibration,
-          category: a.extra?.category || 'Lecture',
-        }));
+        const nativeAlarmsPayload = capNativeAlarms(newAlarms, wantsVibration, MAX_NATIVE_ALARMS, now.getTime());
 
         if (nativeAlarmsPayload.length > 0) {
           await AIOAlarm.scheduleAlarms({ alarms: nativeAlarmsPayload });
@@ -423,7 +515,11 @@ export async function syncAllAlarms(classes, tasks, settings) {
       if (delayMs > 0 && delayMs <= 24 * 60 * 60 * 1000) {
         const timerId = setTimeout(() => {
           if (Notification.permission === 'granted') {
-            new Notification(alarm.title, { body: alarm.body });
+            try {
+              new Notification(alarm.title, { body: alarm.body });
+            } catch {
+              // Ignore environments where Notification constructor throws (e.g., mobile Chrome)
+            }
           }
         }, delayMs);
         webTimers.push(timerId);
@@ -449,10 +545,14 @@ export async function scheduleTestNotification(vibrateEnabled) {
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
         setTimeout(() => {
-          new Notification(
-            wantsVibration ? 'AIO Calender MK2: Vibration ON 📳' : 'AIO Calender MK2: Silent Mode 🤫',
-            { body: 'Test notification delivered successfully!' }
-          );
+          try {
+            new Notification(
+              wantsVibration ? 'AIO Calender MK2: Vibration ON 📳' : 'AIO Calender MK2: Silent Mode 🤫',
+              { body: 'Test notification delivered successfully!' }
+            );
+          } catch {
+            // Ignore environments where Notification constructor throws (e.g., mobile Chrome)
+          }
         }, 5000);
         return { ok: true, message: 'Test scheduled! Notification will appear in 5 seconds.' };
       }
@@ -472,7 +572,7 @@ export async function scheduleTestNotification(vibrateEnabled) {
     await LocalNotifications.schedule({
       notifications: [
         {
-          id: 99999,
+          id: TEST_ALARM_ID,
           title: wantsVibration ? 'Vibration ON! 📳' : 'Silent Mode ON! 🤫',
           body: 'AIO Calender MK2 alarm is working properly.',
           channelId: activeChannel,

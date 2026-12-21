@@ -12,8 +12,14 @@
     "lint:web": "npm --prefix web run lint",
     "cap:sync": "npm --prefix mobile run cap:sync",
     "cap:copy": "npm --prefix mobile run cap:copy",
-    "build:mobile": "cd mobile/android && .\\gradlew.bat assembleRelease && cd ../.. && node -e \"require('fs').copyFileSync('mobile/android/app/build/outputs/apk/release/app-release.apk', 'release-builds/AIO-Calender-MK2.apk')\"",
+    "build:mobile": "cd mobile/android && .\\gradlew.bat assembleRelease && cd ../.. && node -e \"const fs=require('fs'); fs.mkdirSync('optimized-builds', { recursive: true }); fs.copyFileSync('mobile/android/app/build/outputs/apk/release/app-release.apk', 'optimized-builds/AIO-Calender-MK2.apk');\"",
     "build:desktop": "npm --prefix desktop run build",
-    "install:all": "npm --prefix web install && npm --prefix mobile install"
+    "install:all": "npm --prefix web install && npm --prefix mobile install",
+    "test:rules": "node firestore.rules.test.ts"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.18.0",
+    "firebase-tools": "^15.37.0"
   }
 }

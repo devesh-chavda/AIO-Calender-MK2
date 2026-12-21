@@ -4,63 +4,10 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0a0a0c" />
     <title>AIO Calender MK2</title>
-    <script>
-      (function() {
-        try {
-          var theme = localStorage.getItem('aio-theme');
-          if (theme !== 'light') {
-            document.documentElement.classList.add('dark');
-          }
-        } catch (e) {}
-      })();
-    </script>
-    <style>
-      html {
-        background-color: #0a0a0c;
-        overscroll-behavior: none;
-        overscroll-behavior-x: none;
-        overscroll-behavior-y: none;
-        overflow-x: hidden;
-        overflow-y: auto;
-        width: 100%;
-        min-height: 100%;
-        margin: 0;
-        padding: 0;
-      }
-      @supports (overflow-x: clip) {
-        html {
-          overflow-x: clip;
-        }
-      }
-      body {
-        background-color: #0a0a0c;
-        width: 100%;
-        min-height: 100%;
-        margin: 0;
-        padding: 0;
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      #root {
-        width: 100%;
-        min-height: 100vh;
-        overflow-x: clip;
-        background-color: #0a0a0c;
-      }
-      html:not(.dark), html:not(.dark) body, html:not(.dark) #root {
-        background-color: #f9fafb;
-      }
-      input, textarea, select {
-        user-select: text;
-        -webkit-user-select: text;
-      }
-      img {
-        -webkit-user-drag: none;
-        user-drag: none;
-      }
-    </style>
+    <script src="/app-init.js"></script>
     <meta name="description" content="All-in-One student schedule, academic timetable, and task deadline manager with real-time cloud sync." />
     <meta property="og:title" content="AIO Calender MK2" />
     <meta name="apple-mobile-web-app-title" content="AIO Calender MK2" />
@@ -69,15 +16,6 @@
     <meta property="og:description" content="All-in-One student schedule, academic timetable, and task deadline manager with real-time cloud sync." />
     <meta name="google-signin-client_id" content="20006102155-572mn31v7pjgi64lr17ba6ag7qrhgo0s.apps.googleusercontent.com" />
     <meta name="google-signin-scope" content="profile email" />
-    <script>
-      try {
-        if (typeof window !== 'undefined' && window.location && window.location.hostname === 'aio-calander-mk2.vercel.app') {
-          window.location.replace('https://aio-calender-mk2.vercel.app' + window.location.pathname + window.location.search);
-        }
-      } catch (e) {
-        console.warn('Domain redirect check notice:', e);
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>

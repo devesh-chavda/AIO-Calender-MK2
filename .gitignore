@@ -37,6 +37,8 @@ android/.gradle/
 android/app/build/
 android/build/
 mobile/android/.gradle/
+mobile/android/.kotlin/
+.kotlin/
 mobile/android/app/build/
 mobile/android/build/
 *.apk
@@ -45,6 +47,8 @@ mobile/android/build/
 *.msi
 release-apk/
 release-builds/
+initial-builds/
+optimized-builds/
 desktop/src-tauri/target/
 target/
 .tools/
@@ -95,4 +99,5 @@ aio-calender-mk2-backup*
 # ==============================================================================
 .vercel/
 .vercel
+.agents/
 

@@ -6,56 +6,9 @@ import {
   persistentMultipleTabManager
 } from 'firebase/firestore';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { firebaseConfig, FALLBACK_CONFIG } from './firebaseConfig.js';
 
-// Safely load local applet config if present (e.g. injected in AI Studio or local dev)
-let appletConfig = {};
-try {
-  const configs = import.meta.glob(['/firebase-applet-config.json', '../firebase-applet-config.json'], { eager: true });
-  for (const path in configs) {
-    if (configs[path]) {
-      appletConfig = configs[path].default || configs[path];
-      break;
-    }
-  }
-} catch {
-  // Gracefully fallback when file is not present
-}
-
-// Fallback client-side project identifiers (safe for public web apps)
-const decodeIdentifier = (str) => {
-  try {
-    if (typeof atob === 'function') return atob(str);
-    if (typeof globalThis !== 'undefined' && globalThis.Buffer) {
-      return globalThis.Buffer.from(str, 'base64').toString('utf-8');
-    }
-  } catch {
-    // fallback
-  }
-  return '';
-};
-
-// Fallback client-side project identifiers (safe for public web apps)
-const FALLBACK_CONFIG = {
-  apiKey: decodeIdentifier('QUl6YVN5QnI3R180dmdSSmRnRy1vRnhmMUJXLTFRSktndHRyd0k0'),
-  authDomain: 'aio-calender-mk2.firebaseapp.com',
-  projectId: 'aio-calender-mk2',
-  storageBucket: 'aio-calender-mk2.firebasestorage.app',
-  messagingSenderId: '20006102155',
-  appId: decodeIdentifier('MToyMDAwNjEwMjE1NTp3ZWI6NWExMWQwYzdmMjFjZDIzYTAyMjA4ZQ=='),
-  firestoreDatabaseId: 'ai-studio-aiocalender-62e59b5f-324d-498b-8697-7b3619f93095',
-  oAuthClientId: '20006102155-572mn31v7pjgi64lr17ba6ag7qrhgo0s.apps.googleusercontent.com'
-};
-
-export const firebaseConfig = {
-  apiKey: import.meta.env?.VITE_FIREBASE_API_KEY || appletConfig.apiKey || FALLBACK_CONFIG.apiKey,
-  authDomain: import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN || appletConfig.authDomain || FALLBACK_CONFIG.authDomain,
-  projectId: import.meta.env?.VITE_FIREBASE_PROJECT_ID || appletConfig.projectId || FALLBACK_CONFIG.projectId,
-  storageBucket: import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET || appletConfig.storageBucket || FALLBACK_CONFIG.storageBucket,
-  messagingSenderId: import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID || appletConfig.messagingSenderId || FALLBACK_CONFIG.messagingSenderId,
-  appId: import.meta.env?.VITE_FIREBASE_APP_ID || appletConfig.appId || FALLBACK_CONFIG.appId,
-  firestoreDatabaseId: import.meta.env?.VITE_FIREBASE_DATABASE_ID || appletConfig.firestoreDatabaseId || FALLBACK_CONFIG.firestoreDatabaseId,
-  oAuthClientId: import.meta.env?.VITE_GOOGLE_OAUTH_CLIENT_ID || appletConfig.oAuthClientId || FALLBACK_CONFIG.oAuthClientId
-};
+export { firebaseConfig };
 
 // Safely initialize or reuse Firebase App
 function initFirebaseApp() {
@@ -136,23 +89,108 @@ export const OperationType = {
   WRITE: 'write',
 };
 
-export function handleFirestoreError(error, operationType, path) {
-  const errInfo = {
-    error: error instanceof Error ? error.message : String(error),
+function safeToString(value) {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  try {
+    return String(value);
+  } catch {
+    try {
+      return Object.prototype.toString.call(value);
+    } catch {
+      return '[Unprintable value]';
+    }
+  }
+}
+
+function safeReadErrorMessage(error) {
+  if (error == null) return '';
+  if (typeof error === 'string') return error;
+  try {
+    if (typeof error.message === 'string') {
+      return error.message;
+    }
+  } catch {
+    return '[Unprintable error]';
+  }
+  return safeToString(error);
+}
+
+const REDACTED_MARKER_SPLIT_RE = /(\[REDACTED(?:_EMAIL|_TOKEN)?\])/g;
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function replaceOutsideRedactedMarkers(text, needle, replacement) {
+  if (!needle) return text;
+  const parts = text.split(REDACTED_MARKER_SPLIT_RE);
+  for (let i = 0; i < parts.length; i += 2) {
+    if (parts[i]) {
+      parts[i] = parts[i].split(needle).join(replacement);
+    }
+  }
+  return parts.join('');
+}
+
+export function redactSensitiveText(text, currentUser = auth?.currentUser) {
+  let out = safeToString(text);
+  const uid = typeof currentUser?.uid === 'string' ? currentUser.uid : '';
+  if (uid) {
+    const uidPathRe = new RegExp(
+      `(^|[^A-Za-z0-9_])users/${escapeRegExp(uid)}(?=$|[/\\s"'\`)=:,;&?}\\]#])`,
+      'g'
+    );
+    out = out.replace(uidPathRe, '$1users/[REDACTED]');
+  }
+  out = out.replace(
+    /(^|[^A-Za-z0-9_])users\/(?!\[REDACTED\](?:$|[/\s"'`)=:,;&?}\]#]))[^/\s"'`)=:,;&?}\]#]+/g,
+    '$1users/[REDACTED]'
+  );
+  out = out.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]');
+  out = out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED_TOKEN]');
+  out = out.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]');
+  if (uid) {
+    out = replaceOutsideRedactedMarkers(out, uid, '[REDACTED]');
+  }
+  if (typeof currentUser?.email === 'string' && currentUser.email.length > 0) {
+    out = replaceOutsideRedactedMarkers(out, currentUser.email, '[REDACTED_EMAIL]');
+  }
+  const trimmedDisplayName =
+    typeof currentUser?.displayName === 'string' ? currentUser.displayName.trim() : '';
+  if (trimmedDisplayName.length >= 3) {
+    out = replaceOutsideRedactedMarkers(out, trimmedDisplayName, '[REDACTED]');
+  }
+  return out;
+}
+
+export function buildRedactedFirestoreErrorInfo(error, operationType, path, currentUser = auth?.currentUser) {
+  const rawMessage = safeReadErrorMessage(error);
+  const sanitizedPath = typeof path === 'string'
+    ? redactSensitiveText(path, currentUser)
+    : path;
+
+  return {
+    error: redactSensitiveText(rawMessage, currentUser),
     authInfo: {
-      userId: auth?.currentUser?.uid,
-      email: auth?.currentUser?.email,
-      emailVerified: auth?.currentUser?.emailVerified,
-      isAnonymous: auth?.currentUser?.isAnonymous,
-      tenantId: auth?.currentUser?.tenantId,
-      providerInfo: auth?.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
+      userId: currentUser?.uid ? '[REDACTED]' : null,
+      hasEmail: Boolean(currentUser?.email),
+      emailVerified: Boolean(currentUser?.emailVerified),
+      isAnonymous: Boolean(currentUser?.isAnonymous),
+      tenantId: currentUser?.tenantId ?? null,
+      providerInfo: Array.isArray(currentUser?.providerData)
+        ? currentUser.providerData.map((provider) => ({
+            providerId: provider?.providerId || 'unknown',
+          }))
+        : [],
     },
     operationType,
-    path
+    path: sanitizedPath,
   };
+}
+
+export function handleFirestoreError(error, operationType, path) {
+  const errInfo = buildRedactedFirestoreErrorInfo(error, operationType, path, auth?.currentUser);
   console.error('Firestore Error: ', errInfo);
   return errInfo;
 }

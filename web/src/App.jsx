@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { auth, googleProvider, db, firebaseConfig, handleFirestoreError, OperationType } from './firebase';
+import { useState, useEffect, useRef } from 'react';
+import { auth, googleProvider, db, firebaseConfig, handleFirestoreError, redactSensitiveText, OperationType } from './firebase';
 import { 
   onAuthStateChanged, 
   signInWithPopup, 
@@ -19,6 +19,28 @@ import {
 } from "./notifications";
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
+import {
+  ALL_DAYS,
+  LECTURE_DAYS,
+  LIMITS,
+  DEFAULT_NOTIF_SETTINGS,
+  DEFAULT_DESKTOP_SETTINGS,
+  generateId,
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+  safeSessionStorageGet,
+  safeSessionStorageSet,
+  safeSessionStorageRemove,
+  safeString,
+  sanitizeSchedules,
+  sanitizeTasks,
+  sanitizeNotifSettings,
+  sanitizeDesktopSettings,
+  parseStoredJson,
+  clampGridDay,
+  isForbiddenKey,
+} from './sanitize';
+import { createOptimisticSyncManager } from './utils/optimisticSync';
 
 const isDesktop = typeof window !== 'undefined' && Boolean(
   window.__TAURI__ || 
@@ -40,7 +62,7 @@ export default function App() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   useEffect(() => {
-    if (localStorage.getItem('aio-theme') !== 'light') {
+    if (safeLocalStorageGet('aio-theme') !== 'light') {
       document.documentElement.classList.add('dark');
     }
   }, []);
@@ -50,7 +72,7 @@ export default function App() {
 
     // 1. Process redirect result on web (only if redirect was explicitly started)
     if (!Capacitor.isNativePlatform() && auth) {
-      const isRedirectPending = sessionStorage.getItem('aio_auth_redirect_pending') === 'true';
+      const isRedirectPending = safeSessionStorageGet('aio_auth_redirect_pending') === 'true';
       getRedirectResult(auth)
         .then((result) => {
           if (!isMounted) return;
@@ -60,15 +82,19 @@ export default function App() {
         })
         .catch((error) => {
           if (!isMounted) return;
+          const safeAuthSummary = error?.code || redactSensitiveText(
+            typeof error?.message === 'string' && error.message ? error.message : String(error ?? ''),
+            auth?.currentUser
+          );
           if (isRedirectPending) {
-            console.error("Redirect sign-in error:", error);
-            setLoginError(error.message || "Failed to complete redirect sign-in.");
+            console.error("Redirect sign-in error:", safeAuthSummary);
+            setLoginError(redactSensitiveText(error?.message || '', auth?.currentUser) || "Failed to complete redirect sign-in.");
           } else {
-            console.info("Launch auth status notice:", error?.code || error);
+            console.info("Launch auth status notice:", safeAuthSummary);
           }
         })
         .finally(() => {
-          sessionStorage.removeItem('aio_auth_redirect_pending');
+          safeSessionStorageRemove('aio_auth_redirect_pending');
         });
     }
 
@@ -80,7 +106,7 @@ export default function App() {
         scopes: ['profile', 'email'],
         grantOfflineAccess: false,
       }).catch((err) => {
-        console.warn("Native GoogleAuth init warning on mount:", err);
+        console.warn("Native GoogleAuth init warning on mount:", err?.code || redactSensitiveText(err?.message || String(err ?? ''), auth?.currentUser));
       });
     }
 
@@ -96,7 +122,7 @@ export default function App() {
         },
         (error) => {
           if (!isMounted) return;
-          console.warn("Auth state observer notice:", error);
+          console.warn("Auth state observer notice:", error?.code || redactSensitiveText(error?.message || String(error ?? ''), auth?.currentUser));
           setLoadingAuth(false);
         }
       );
@@ -163,21 +189,37 @@ export default function App() {
           if (popupErr.code === 'auth/popup-closed-by-user') {
             console.log("User closed sign-in popup.");
           } else {
-            console.warn("Sign-in popup notice, falling back to redirect:", popupErr?.code || popupErr);
+            console.warn("Sign-in popup notice, falling back to redirect:", popupErr?.code || redactSensitiveText(popupErr?.message || String(popupErr ?? ''), auth?.currentUser));
             try {
-              sessionStorage.setItem('aio_auth_redirect_pending', 'true');
+              safeSessionStorageSet('aio_auth_redirect_pending', 'true');
               await signInWithRedirect(auth, googleProvider);
             } catch (redirectErr) {
-              sessionStorage.removeItem('aio_auth_redirect_pending');
+              safeSessionStorageRemove('aio_auth_redirect_pending');
               throw redirectErr;
             }
           }
         }
       }
     } catch (error) {
-      console.error("Login Error:", error);
       const code = error?.code || error?.statusCode;
-      const rawMsg = error?.message || (typeof error === 'string' ? error : JSON.stringify(error));
+      console.error(
+        "Login Error:",
+        code || redactSensitiveText(typeof error?.message === 'string' && error.message ? error.message : String(error ?? ''), auth?.currentUser)
+      );
+      let fallbackMsg;
+      if (typeof error === 'string') {
+        fallbackMsg = error;
+      } else {
+        try {
+          fallbackMsg = JSON.stringify(error) ?? 'Unknown authentication error';
+        } catch {
+          fallbackMsg = 'Unknown authentication error';
+        }
+      }
+      const rawMsg = redactSensitiveText(
+        typeof error?.message === 'string' && error.message ? error.message : fallbackMsg,
+        auth?.currentUser
+      );
       if (code === 'auth/unauthorized-domain') {
         setLoginError(`Domain "${window.location.hostname}" is not authorized. Add it to Firebase Console -> Authentication -> Settings -> Authorized Domains.`);
       } else if (code === 'auth/popup-blocked') {
@@ -238,7 +280,12 @@ export default function App() {
             onClick={handleLogin}
             disabled={isLoggingIn}
             className="w-full flex items-center justify-center gap-3 bg-white dark:bg-[#1a1a20] border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-[#25252b] text-gray-800 dark:text-gray-200 py-3.5 px-4 rounded-xl font-bold transition-all shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed">
-            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google" className="w-5 h-5" />
+            <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+            </svg>
             {isLoggingIn ? 'Waiting for browser sign-in...' : 'Continue with Google'}
           </button>
         </div>
@@ -253,15 +300,6 @@ export default function App() {
 // ==========================================
 // 2. MAIN APPLICATION DASHBOARD
 // ==========================================
-const DEFAULT_NOTIF_SETTINGS = {
-  classNotifs: true,
-  classLeadTime: '10',
-  taskNotifs: true,
-  taskLeadTime: '60',
-  taskRepeatFrequency: 'daily',
-  vibrateEnabled: true
-};
-
 function MainDashboard({ user }) {
   // ----------------------------------------
   // ALL HOOKS MUST BE AT THE TOP
@@ -270,9 +308,12 @@ function MainDashboard({ user }) {
   // UI State
   const [gridContentType, setGridContentType] = useState('Lectures'); // New Toggle State
   const [activeTab, setActiveTab] = useState('dashboard'); 
-  const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('aio-theme') !== 'light');
+  const [isDarkMode, setIsDarkMode] = useState(() => safeLocalStorageGet('aio-theme') !== 'light');
   const [activeView, setActiveView] = useState('list'); 
-  const [activeSemester, setActiveSemester] = useState(() => localStorage.getItem('aio-active-sem') || 'Monsoon 2026');
+  const [activeSemester, setActiveSemester] = useState(() => {
+    const rawSem = safeString(safeLocalStorageGet('aio-active-sem', 'Monsoon 2026'), 'Monsoon 2026', 100).trim();
+    return rawSem && !isForbiddenKey(rawSem) ? rawSem : 'Monsoon 2026';
+  });
   const [viewFilter, setViewFilter] = useState('Today'); 
   
   // Date/Grid Configuration Constants (Moved up for safe access)
@@ -282,19 +323,18 @@ function MainDashboard({ user }) {
   const hoursArray = Array.from({ length: endHour - startHour + 1 }, (_, i) => i + startHour);
 
   const initialDayStr = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const dayValues = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6, Sunday: 7 };
-  const [activeGridDay, setActiveGridDay] = useState(ALL_DAYS.includes(initialDayStr) ? initialDayStr : 'Monday');
+  const [activeGridDay, setActiveGridDay] = useState(() => clampGridDay(initialDayStr, 'Lectures'));
 
   // Dynamic array: hides Sunday for lectures, shows it for tasks
-  const displayDays = gridContentType === 'Lectures' 
-    ? ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] 
-    : ALL_DAYS;
+  const displayDays = gridContentType === 'Lectures' ? LECTURE_DAYS : ALL_DAYS;
+  const resolvedGridDay = clampGridDay(activeGridDay, gridContentType);
 
   // Helper to position a task on the grid based on time
   const getTaskStyle = (time) => {
-    if (!time) return { top: '0%', height: '40px' };
+    if (typeof time !== 'string') return { top: '0%', height: '45px' };
     const [h, m] = time.split(':').map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return { top: '0%', height: '45px' };
     let topMinutes = (h - startHour) * 60 + m;
     
     // Keep tasks inside the visible grid even if they are due at 11:59 PM
@@ -308,45 +348,55 @@ function MainDashboard({ user }) {
   };
 
   // Cloud & Instant Offline-First Local Data State
-  const [allSchedules, setAllSchedules] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aio-cached-schedules');
-      return saved ? JSON.parse(saved) : { 'Monsoon 2026': [] };
-    } catch {
-      return { 'Monsoon 2026': [] };
-    }
-  });
+  const [allSchedules, setAllSchedules] = useState(() =>
+    parseStoredJson('aio-cached-schedules', sanitizeSchedules, () => ({ 'Monsoon 2026': [] }))
+  );
 
-  const [tasks, setTasks] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aio-cached-tasks');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [tasks, setTasks] = useState(() =>
+    parseStoredJson('aio-cached-tasks', sanitizeTasks, () => [])
+  );
 
-  const [notifSettings, setNotifSettings] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aio-cached-notif-settings');
-      return saved ? JSON.parse(saved) : DEFAULT_NOTIF_SETTINGS;
-    } catch {
-      return DEFAULT_NOTIF_SETTINGS;
-    }
-  });
+  const [notifSettings, setNotifSettings] = useState(() =>
+    parseStoredJson('aio-cached-notif-settings', sanitizeNotifSettings, () => ({ ...DEFAULT_NOTIF_SETTINGS }))
+  );
 
   const [isCloudSynced, setIsCloudSynced] = useState(false);
   const [syncError, setSyncError] = useState(() => (!db ? "Firebase 'db' is not initialized." : null));
 
-  // Desktop Preferences State (Windows Native)
-  const [desktopSettings, setDesktopSettings] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aio-desktop-settings');
-      return saved ? JSON.parse(saved) : { minimizeToTray: true };
-    } catch {
-      return { minimizeToTray: true };
+  // Live refs for async Firestore callbacks (prevents stale-closure rollback races)
+  const activeSemesterRef = useRef(activeSemester);
+  const allSchedulesRef = useRef(allSchedules);
+  const tasksRef = useRef(tasks);
+  const notifSettingsRef = useRef(notifSettings);
+  const syncManagerRef = useRef(null);
+
+  useEffect(() => {
+    activeSemesterRef.current = activeSemester;
+    allSchedulesRef.current = allSchedules;
+    tasksRef.current = tasks;
+    notifSettingsRef.current = notifSettings;
+  }, [activeSemester, allSchedules, tasks, notifSettings]);
+
+  const getSyncManager = () => {
+    if (!syncManagerRef.current) {
+      syncManagerRef.current = createOptimisticSyncManager(
+        {
+          schedules: allSchedulesRef.current,
+          tasks: tasksRef.current,
+          notifSettings: notifSettingsRef.current,
+        },
+        {
+          redactMessage: (msg) => redactSensitiveText(msg, auth?.currentUser),
+        }
+      );
     }
-  });
+    return syncManagerRef.current;
+  };
+
+  // Desktop Preferences State (Windows Native)
+  const [desktopSettings, setDesktopSettings] = useState(() =>
+    parseStoredJson('aio-desktop-settings', sanitizeDesktopSettings, () => ({ ...DEFAULT_DESKTOP_SETTINGS }))
+  );
 
   useEffect(() => {
     if (isDesktop) {
@@ -355,16 +405,11 @@ function MainDashboard({ user }) {
         invoke('get_desktop_settings')
           .then((res) => {
             if (res) {
-              setDesktopSettings({
+              const cleanDesktop = sanitizeDesktopSettings({
                 minimizeToTray: res.minimize_to_tray ?? true,
               });
-              try {
-                localStorage.setItem('aio-desktop-settings', JSON.stringify({
-                  minimizeToTray: res.minimize_to_tray ?? true,
-                }));
-              } catch {
-                // ignore
-              }
+              setDesktopSettings(cleanDesktop);
+              safeLocalStorageSet('aio-desktop-settings', JSON.stringify(cleanDesktop));
             }
           })
           .catch((err) => {
@@ -375,13 +420,9 @@ function MainDashboard({ user }) {
   }, []);
 
   const handleDesktopSettingToggle = async (key, value) => {
-    const updated = { ...desktopSettings, [key]: value };
+    const updated = sanitizeDesktopSettings({ ...desktopSettings, [key]: value });
     setDesktopSettings(updated);
-    try {
-      localStorage.setItem('aio-desktop-settings', JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
+    safeLocalStorageSet('aio-desktop-settings', JSON.stringify(updated));
     if (isDesktop) {
       const invoke = window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke;
       if (invoke) {
@@ -416,16 +457,16 @@ function MainDashboard({ user }) {
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
-      localStorage.setItem('aio-theme', 'dark');
+      safeLocalStorageSet('aio-theme', 'dark');
     } else {
       document.documentElement.classList.remove('dark');
-      localStorage.setItem('aio-theme', 'light');
+      safeLocalStorageSet('aio-theme', 'light');
     }
   }, [isDarkMode]);
 
   // Semester Preference Sync
   useEffect(() => {
-    if (activeSemester) localStorage.setItem('aio-active-sem', activeSemester);
+    if (activeSemester && !isForbiddenKey(activeSemester)) safeLocalStorageSet('aio-active-sem', activeSemester);
   }, [activeSemester]);
 
   // Notification Diagnostics State
@@ -472,7 +513,10 @@ function MainDashboard({ user }) {
   // 2. Monitor Firebase data to rebuild the alarms dynamically (Native Mobile & Desktop only)
   useEffect(() => {
     if (allSchedules && tasks && notifSettings) {
-      const currentClasses = allSchedules[activeSemester] || [];
+      const targetSem = allSchedules && Object.hasOwn(allSchedules, activeSemester)
+        ? activeSemester
+        : (Object.keys(allSchedules || {})[0] || 'Monsoon 2026');
+      const currentClasses = Array.isArray(allSchedules?.[targetSem]) ? allSchedules[targetSem] : [];
       if (!isWebOnly) {
         syncAllAlarms(currentClasses, tasks, notifSettings);
       }
@@ -488,43 +532,87 @@ function MainDashboard({ user }) {
 
   useEffect(() => {
     if (!db) return;
+    syncManagerRef.current = createOptimisticSyncManager(
+      {
+        schedules: allSchedulesRef.current,
+        tasks: tasksRef.current,
+        notifSettings: notifSettingsRef.current,
+      },
+      {
+        redactMessage: (msg) => redactSensitiveText(msg, auth?.currentUser),
+      }
+    );
     const userRef = doc(db, 'users', user.uid);
     const unsubscribe = onSnapshot(userRef, { includeMetadataChanges: true }, (docSnap) => {
       if (docSnap.exists()) {
-        const data = docSnap.data();
-        const scheds = data.schedules || { 'Monsoon 2026': [] };
-        const userTasks = data.tasks || [];
-        const settings = data.notifSettings || DEFAULT_NOTIF_SETTINGS;
+        const data = docSnap.data() || {};
+        const scheds = sanitizeSchedules(data.schedules);
+        const userTasks = sanitizeTasks(data.tasks);
+        const settings = sanitizeNotifSettings(data.notifSettings);
+        if (!docSnap.metadata.hasPendingWrites) {
+          getSyncManager().recordConfirmedSnapshot({
+            schedules: scheds,
+            tasks: userTasks,
+            notifSettings: settings,
+          });
+        }
+        allSchedulesRef.current = scheds;
+        tasksRef.current = userTasks;
+        notifSettingsRef.current = settings;
         setAllSchedules(scheds);
         setTasks(userTasks);
         setNotifSettings(settings);
-        setIsCloudSynced(!docSnap.metadata.fromCache);
-        try {
-          localStorage.setItem('aio-cached-schedules', JSON.stringify(scheds));
-          localStorage.setItem('aio-cached-tasks', JSON.stringify(userTasks));
-          localStorage.setItem('aio-cached-notif-settings', JSON.stringify(settings));
-        } catch (e) {
-          console.debug("Local storage write notice:", e);
+        if (!activeSemesterRef.current || !Object.hasOwn(scheds, activeSemesterRef.current)) {
+          const fallbackSem = Object.keys(scheds)[0] || 'Monsoon 2026';
+          activeSemesterRef.current = fallbackSem;
+          setActiveSemester(fallbackSem);
+          safeLocalStorageSet('aio-active-sem', fallbackSem);
         }
+        setIsCloudSynced(!docSnap.metadata.fromCache);
+        safeLocalStorageSet('aio-cached-schedules', JSON.stringify(scheds));
+        safeLocalStorageSet('aio-cached-tasks', JSON.stringify(userTasks));
+        safeLocalStorageSet('aio-cached-notif-settings', JSON.stringify(settings));
       } else {
-        setIsCloudSynced(true);
+        // P02: Never wipe local cache or write empty cloud doc from an offline empty IndexedDB snapshot
+        if (docSnap.metadata.fromCache) {
+          setIsCloudSynced(false);
+          return;
+        }
+        const initialSchedules = sanitizeSchedules({ 'Monsoon 2026': [] });
+        const initialTasks = [];
+        const initialSettings = { ...DEFAULT_NOTIF_SETTINGS };
+        const safePhotoUrl =
+          typeof user.photoURL === 'string' && user.photoURL.startsWith('https://')
+            ? user.photoURL.slice(0, 2048)
+            : '';
         setDoc(userRef, {
-          email: user.email || '',
-          displayName: user.displayName || '',
-          photoURL: user.photoURL || '',
+          email: safeString(user.email, '', 254),
+          displayName: safeString(user.displayName, '', 100),
+          photoURL: safePhotoUrl,
           uid: user.uid,
-          schedules: { 'Monsoon 2026': [] },
-          tasks: [],
-          notifSettings: DEFAULT_NOTIF_SETTINGS,
+          schedules: initialSchedules,
+          tasks: initialTasks,
+          notifSettings: initialSettings,
           updatedAt: new Date().toISOString()
-        }, { merge: true }).catch(err => {
-          setSyncError(err.message);
-          handleFirestoreError(err, OperationType.WRITE, userDocPath);
-        });
+        }, { merge: true })
+          .then(() => {
+            getSyncManager().recordConfirmedSnapshot({
+              schedules: initialSchedules,
+              tasks: initialTasks,
+              notifSettings: initialSettings,
+            });
+            setIsCloudSynced(true);
+          })
+          .catch(err => {
+            setIsCloudSynced(false);
+            const errInfo = handleFirestoreError(err, OperationType.WRITE, userDocPath);
+            setSyncError(errInfo?.error || 'Failed to initialize cloud workspace.');
+          });
       }
     }, (error) => {
-      console.warn("Firestore snapshot notice:", error);
-      handleFirestoreError(error, OperationType.GET, userDocPath);
+      setIsCloudSynced(false);
+      const errInfo = handleFirestoreError(error, OperationType.GET, userDocPath);
+      setSyncError(errInfo?.error || 'Cloud sync unavailable.');
     });
     return () => unsubscribe();
   }, [user.uid, userDocPath, user.email, user.displayName, user.photoURL]);
@@ -532,50 +620,83 @@ function MainDashboard({ user }) {
   // ----------------------------------------
   // CLOUD WRITE FUNCTIONS (OPTIMISTIC SYNC)
   // ----------------------------------------
-  const saveUserFields = async (fields) => {
-    try {
-      // 1. Optimistic instant local updates
-      if (fields.schedules) {
-        setAllSchedules(fields.schedules);
-        try { localStorage.setItem('aio-cached-schedules', JSON.stringify(fields.schedules)); } catch (e) { console.debug(e); }
-      }
-      if (fields.tasks) {
-        setTasks(fields.tasks);
-        try { localStorage.setItem('aio-cached-tasks', JSON.stringify(fields.tasks)); } catch (e) { console.debug(e); }
-      }
-      if (fields.notifSettings) {
-        setNotifSettings(fields.notifSettings);
-        try { localStorage.setItem('aio-cached-notif-settings', JSON.stringify(fields.notifSettings)); } catch (e) { console.debug(e); }
-      }
+  const saveUserFields = (fields, options = {}) => {
+    const manager = getSyncManager();
+    const prevActiveSemester = activeSemesterRef.current;
+    const syncCallbacks = {
+      setAllSchedules: (val) => {
+        allSchedulesRef.current = val;
+        setAllSchedules(val);
+      },
+      setTasks: (val) => {
+        tasksRef.current = val;
+        setTasks(val);
+      },
+      setNotifSettings: (val) => {
+        notifSettingsRef.current = val;
+        setNotifSettings(val);
+      },
+      setActiveSemester: (val) => {
+        activeSemesterRef.current = val;
+        setActiveSemester(val);
+      },
+      setSyncError,
+      getActiveSemester: () => activeSemesterRef.current,
+    };
 
-      // 2. Persist to Firestore (persistent cache writes locally first, then syncs to cloud)
-      if (db) {
-        await setDoc(doc(db, 'users', user.uid), {
-          ...fields,
-          updatedAt: new Date().toISOString()
-        }, { merge: true });
-      }
-    } catch (error) {
-      console.error("Firestore save notice:", error);
-      setSyncError(error.message);
-      handleFirestoreError(error, OperationType.WRITE, userDocPath);
-    }
+    const mutationContext = manager.applyOptimisticUpdate(
+      fields,
+      {
+        prevActiveSemester,
+        nextActiveSemester: options.nextActiveSemester,
+      },
+      syncCallbacks
+    );
+
+    if (!db || Object.keys(mutationContext.sanitizedFields).length === 0) return;
+
+    // Persist asynchronously so UI state & form resets never block offline
+    setDoc(doc(db, 'users', user.uid), {
+      ...mutationContext.sanitizedFields,
+      updatedAt: new Date().toISOString()
+    }, { merge: true })
+      .then(() => {
+        manager.handleWriteSuccess(mutationContext, syncCallbacks);
+      })
+      .catch((error) => {
+        manager.handleWriteFailure(mutationContext, error, syncCallbacks);
+        handleFirestoreError(error, OperationType.WRITE, userDocPath);
+      });
   };
 
-  const handleAddClass = async (e) => {
+  const handleAddClass = (e) => {
     e.preventDefault();
-    if (!newClass.courseName || !newClass.startTime || !newClass.endTime) return; 
-    const classEntry = { id: Date.now(), ...newClass };
-    const currentClasses = allSchedules[activeSemester] || [];
-    const updatedSchedules = { ...allSchedules, [activeSemester]: [...currentClasses, classEntry] };
-    await saveUserFields({ schedules: updatedSchedules });
+    if (!newClass.courseName || !newClass.startTime || !newClass.endTime) return;
+    const liveSchedules = allSchedulesRef.current;
+    const liveActiveSem = activeSemesterRef.current;
+    const targetSem = liveSchedules && Object.hasOwn(liveSchedules, liveActiveSem)
+      ? liveActiveSem
+      : (Object.keys(liveSchedules || {})[0] || 'Monsoon 2026');
+    const safeClasses = Array.isArray(liveSchedules?.[targetSem]) ? liveSchedules[targetSem] : [];
+    if (safeClasses.length >= LIMITS.MAX_CLASSES_PER_SEMESTER) {
+      setSyncError(`Maximum limit of ${LIMITS.MAX_CLASSES_PER_SEMESTER} classes per semester reached.`);
+      return;
+    }
+    const classEntry = { id: generateId(), ...newClass };
+    const updatedSchedules = { ...liveSchedules, [targetSem]: [...safeClasses, classEntry] };
+    saveUserFields({ schedules: updatedSchedules });
     setNewClass({ day: 'Monday', courseCode: '', courseName: '', section: '', startTime: '', endTime: '', building: '', room: '' });
   };
 
-  const handleDeleteClass = async (id) => {
-    const currentClasses = allSchedules[activeSemester] || [];
-    const updatedSchedules = { ...allSchedules, [activeSemester]: currentClasses.filter(c => c.id !== id) };
-    await saveUserFields({ schedules: updatedSchedules });
+  const handleDeleteClass = (id) => {
+    const liveSchedules = allSchedulesRef.current;
+    const liveActiveSem = activeSemesterRef.current;
+    const targetSem = liveSchedules && Object.hasOwn(liveSchedules, liveActiveSem)
+      ? liveActiveSem
+      : (Object.keys(liveSchedules || {})[0] || 'Monsoon 2026');
+    const safeClasses = Array.isArray(liveSchedules?.[targetSem]) ? liveSchedules[targetSem] : [];
+    const updatedSchedules = { ...liveSchedules, [targetSem]: safeClasses.filter(c => c?.id !== id) };
+    saveUserFields({ schedules: updatedSchedules });
   };
 
   const handleSemesterChange = (e) => {
@@ -584,78 +705,114 @@ function MainDashboard({ user }) {
       setShowNewSemInput(true);
     } else {
       setShowNewSemInput(false);
+      activeSemesterRef.current = selected;
       setActiveSemester(selected);
     }
   };
 
-  const handleCreateSemester = async (e) => {
+  const handleCreateSemester = (e) => {
     e.preventDefault();
-    const trimmed = newSemName.trim();
-    if (trimmed && !allSchedules[trimmed]) {
-      const updatedSchedules = { ...allSchedules, [trimmed]: [] };
-      await saveUserFields({ schedules: updatedSchedules });
-      setActiveSemester(trimmed);
+    const trimmed = newSemName.trim().slice(0, 100);
+    if (isForbiddenKey(trimmed)) {
+      setSyncError('Invalid semester name.');
+      setNewSemName('');
+      setShowNewSemInput(false);
+      return;
+    }
+    const liveSchedules = allSchedulesRef.current;
+    if (trimmed && (!liveSchedules || !Object.hasOwn(liveSchedules, trimmed))) {
+      const existingCount = liveSchedules ? Object.keys(liveSchedules).length : 0;
+      if (existingCount >= LIMITS.MAX_SEMESTERS) {
+        setSyncError(`Maximum limit of ${LIMITS.MAX_SEMESTERS} semesters reached.`);
+        return;
+      }
+      const updatedSchedules = { ...(liveSchedules || {}), [trimmed]: [] };
+      saveUserFields({ schedules: updatedSchedules }, { nextActiveSemester: trimmed });
     }
     setNewSemName('');
     setShowNewSemInput(false);
   };
 
-  const handleAddTask = async (e) => {
+  const handleAddTask = (e) => {
     e.preventDefault();
     if (!newTask.title) return;
-    const updatedTasks = [...tasks, { id: Date.now(), ...newTask, completed: false }];
-    await saveUserFields({ tasks: updatedTasks });
+    const safeTaskList = Array.isArray(tasksRef.current) ? tasksRef.current : [];
+    if (safeTaskList.length >= LIMITS.MAX_TASKS) {
+      setSyncError(`Maximum limit of ${LIMITS.MAX_TASKS} tasks reached.`);
+      return;
+    }
+    const updatedTasks = [...safeTaskList, { id: generateId(), ...newTask, completed: false }];
+    saveUserFields({ tasks: updatedTasks });
     setNewTask({ title: '', due: '', time: '', location: '', type: 'Assignment' });
     setShowTaskForm(false);
   };
 
-  const handleDeleteTask = async (id) => {
-    const updatedTasks = tasks.filter(t => t.id !== id);
-    await saveUserFields({ tasks: updatedTasks });
+  const handleDeleteTask = (id) => {
+    const safeTaskList = Array.isArray(tasksRef.current) ? tasksRef.current : [];
+    const updatedTasks = safeTaskList.filter(t => t?.id !== id);
+    saveUserFields({ tasks: updatedTasks });
   };
 
-  const toggleTaskCompletion = async (id) => {
-    const updatedTasks = tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t);
-    await saveUserFields({ tasks: updatedTasks });
+  const toggleTaskCompletion = (id) => {
+    const safeTaskList = Array.isArray(tasksRef.current) ? tasksRef.current : [];
+    const updatedTasks = safeTaskList.map(t => t?.id === id ? { ...t, completed: !t.completed } : t);
+    saveUserFields({ tasks: updatedTasks });
   };
 
-  const handleNotifSettingsChange = async (key, value) => {
-    const updatedSettings = { ...notifSettings, [key]: value };
-    await saveUserFields({ notifSettings: updatedSettings });
+  const handleNotifSettingsChange = (key, value) => {
+    const updatedSettings = { ...notifSettingsRef.current, [key]: value };
+    saveUserFields({ notifSettings: updatedSettings });
   };
 
   // ----------------------------------------
   // MAIN UI RENDER LOGIC (OFFLINE-FIRST)
   // ----------------------------------------
-  const semesters = Object.keys(allSchedules);
-  const currentClasses = allSchedules[activeSemester] || [];
+  const semesters = allSchedules && typeof allSchedules === 'object' ? Object.keys(allSchedules) : ['Monsoon 2026'];
+  const currentSemester = allSchedules && Object.hasOwn(allSchedules, activeSemester)
+    ? activeSemester
+    : (semesters[0] || 'Monsoon 2026');
+  const currentClasses = Array.isArray(allSchedules?.[currentSemester]) ? allSchedules[currentSemester] : [];
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
   
   const sortedClasses = [...currentClasses].sort((a, b) => {
-    if (dayValues[a.day] !== dayValues[b.day]) return dayValues[a.day] - dayValues[b.day];
-    return a.startTime.localeCompare(b.startTime); 
+    const dayA = Object.hasOwn(dayValues, a?.day) ? dayValues[a.day] : 99;
+    const dayB = Object.hasOwn(dayValues, b?.day) ? dayValues[b.day] : 99;
+    if (dayA !== dayB) return dayA - dayB;
+    return String(a?.startTime ?? '').localeCompare(String(b?.startTime ?? ''));
   });
-  const displayedClasses = viewFilter === 'Today' ? sortedClasses.filter(c => c.day === currentDayStr) : sortedClasses;
+  const displayedClasses = viewFilter === 'Today' ? sortedClasses.filter(c => c?.day === currentDayStr) : sortedClasses;
 
   const getClassStatus = (lecture) => {
-    if (lecture.day !== currentDayStr) return 'upcoming'; 
-    if (current24HourTime >= lecture.startTime && current24HourTime <= lecture.endTime) return 'ongoing';
-    if (current24HourTime > lecture.endTime) return 'past';
+    if (!lecture || lecture.day !== currentDayStr) return 'upcoming';
+    const st = typeof lecture.startTime === 'string' ? lecture.startTime : '';
+    const et = typeof lecture.endTime === 'string' ? lecture.endTime : '';
+    if (!st || !et) return 'upcoming';
+    if (current24HourTime >= st && current24HourTime <= et) return 'ongoing';
+    if (current24HourTime > et) return 'past';
     return 'upcoming';
   };
 
   const format12Hour = (time24) => {
-    if (!time24) return '';
+    if (typeof time24 !== 'string' || !time24.includes(':')) return '';
     const [h, m] = time24.split(':');
-    const hours = parseInt(h, 10);
+    const hours = Number.parseInt(h, 10);
+    const mins = Number.parseInt(m, 10);
+    if (!Number.isFinite(hours) || !Number.isFinite(mins)) return '';
     const suffix = hours >= 12 ? 'PM' : 'AM';
-    return `${hours % 12 || 12}:${m} ${suffix}`;
+    return `${hours % 12 || 12}:${String(mins).padStart(2, '0')} ${suffix}`;
   };
 
   const getEventStyle = (startTime, endTime) => {
+    if (typeof startTime !== 'string' || typeof endTime !== 'string') {
+      return { top: '0%', height: '6%' };
+    }
     const [startH, startM] = startTime.split(':').map(Number);
     const [endH, endM] = endTime.split(':').map(Number);
-    const topMinutes = (startH - startHour) * 60 + startM;
-    const durationMinutes = (endH * 60 + endM) - (startH * 60 + startM);
+    if (!Number.isFinite(startH) || !Number.isFinite(startM) || !Number.isFinite(endH) || !Number.isFinite(endM)) {
+      return { top: '0%', height: '6%' };
+    }
+    const topMinutes = Math.max(0, (startH - startHour) * 60 + startM);
+    const durationMinutes = Math.max(15, (endH * 60 + endM) - (startH * 60 + startM));
     return {
       top: `${(topMinutes / totalMinutes) * 100}%`,
       height: `${(durationMinutes / totalMinutes) * 100}%`
@@ -672,8 +829,9 @@ function MainDashboard({ user }) {
   ];
 
   const getEventColor = (courseCode) => {
-    if (!courseCode) return eventColors[0];
-    const sum = courseCode.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+    const codeStr = typeof courseCode === 'string' ? courseCode : String(courseCode ?? '');
+    if (!codeStr) return eventColors[0];
+    const sum = codeStr.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
     return eventColors[sum % eventColors.length];
   };
 
@@ -738,7 +896,9 @@ function MainDashboard({ user }) {
 
           {/* 3. User Profile & Logout (Moved to the extreme right) */}
           <div className="flex items-center gap-3 bg-white dark:bg-[#1a1a20] px-3 py-1.5 rounded-lg shadow-sm border border-gray-200 dark:border-gray-800">
-            {user.photoURL && <img src={user.photoURL} alt="Profile" className="w-7 h-7 rounded-full" referrerPolicy="no-referrer" onError={(e) => e.target.style.display='none'} />}
+            {typeof user.photoURL === 'string' && user.photoURL.startsWith('https://') && (
+              <img src={user.photoURL} alt="Profile" className="w-7 h-7 rounded-full" referrerPolicy="no-referrer" onError={(e) => { e.target.style.display = 'none'; }} />
+            )}
             <span className="text-sm font-bold text-gray-700 dark:text-gray-300 hidden lg:block">{user.displayName}</span>
             <button onClick={() => { if (auth) signOut(auth); }} className="ml-2 text-gray-400 hover:text-red-500 transition-colors cursor-pointer" title="Sign Out">🚪</button>
           </div>
@@ -764,7 +924,7 @@ function MainDashboard({ user }) {
             {/* Left: Active Term (Order 1 on both) */}
             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto order-1">
               <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 whitespace-nowrap">Active Term:</span>
-              <select value={showNewSemInput ? 'NEW' : activeSemester} onChange={handleSemesterChange} className="w-full sm:w-auto text-sm bg-gray-100 dark:bg-[#1a1a20] text-gray-800 dark:text-gray-200 rounded-md px-3 py-1.5 font-bold border border-gray-200 dark:border-gray-700 outline-none cursor-pointer">
+              <select value={showNewSemInput ? 'NEW' : currentSemester} onChange={handleSemesterChange} className="w-full sm:w-auto text-sm bg-gray-100 dark:bg-[#1a1a20] text-gray-800 dark:text-gray-200 rounded-md px-3 py-1.5 font-bold border border-gray-200 dark:border-gray-700 outline-none cursor-pointer">
                 {semesters.map(sem => <option key={sem} value={sem}>{sem}</option>)}
                 <option value="NEW">+ New Semester</option>
               </select>
@@ -787,7 +947,15 @@ function MainDashboard({ user }) {
             {/* Middle: Lectures vs Tasks Toggle (Order 3 on mobile, Order 2 on laptop) */}
             {activeView === 'calendar' && (
               <div className="flex bg-gray-100 dark:bg-[#1a1a20] p-1 rounded-lg border border-gray-200 dark:border-gray-800 w-full md:w-auto self-stretch order-3 md:order-2">
-                <button onClick={() => setGridContentType('Lectures')} className={`flex-1 md:flex-none px-6 py-1.5 rounded-md text-xs font-bold transition-all ${gridContentType === 'Lectures' ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-red-400 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}>
+                <button
+                  onClick={() => {
+                    setGridContentType('Lectures');
+                    if (!LECTURE_DAYS.includes(activeGridDay)) {
+                      setActiveGridDay('Monday');
+                    }
+                  }}
+                  className={`flex-1 md:flex-none px-6 py-1.5 rounded-md text-xs font-bold transition-all ${gridContentType === 'Lectures' ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-red-400 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+                >
                   📚 Lectures
                 </button>
                 <button onClick={() => setGridContentType('Tasks')} className={`flex-1 md:flex-none px-6 py-1.5 rounded-md text-xs font-bold transition-all ${gridContentType === 'Tasks' ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-purple-400 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}>
@@ -929,13 +1097,13 @@ function MainDashboard({ user }) {
                   </form>
                 )}
                 <div className="space-y-3">
-                  {tasks.length === 0 ? (
+                  {safeTasks.length === 0 ? (
                     <p className="text-gray-500 dark:text-gray-400 italic text-sm text-center py-4">No pending tasks. You're all caught up!</p>
                   ) : (
-                    tasks.map((task) => (
+                    safeTasks.map((task) => (
                       <div key={task.id} className={`p-4 border-l-4 rounded-r-lg shadow-sm transition-all flex justify-between items-start group ${task.completed ? 'border-gray-300 bg-gray-50 dark:bg-[#1a1a20] dark:border-gray-600 opacity-60' : 'border-blue-500 dark:border-purple-600 bg-white dark:bg-[#1a1a20]'}`}>
                         <div className="flex items-start gap-3 w-full">
-                          <input type="checkbox" checked={task.completed} onChange={() => toggleTaskCompletion(task.id)} className="mt-1 h-4 w-4 rounded border-gray-300 text-purple-600 cursor-pointer flex-shrink-0" />
+                          <input type="checkbox" checked={Boolean(task.completed)} onChange={() => toggleTaskCompletion(task.id)} className="mt-1 h-4 w-4 rounded border-gray-300 text-purple-600 cursor-pointer flex-shrink-0" />
                           <div className="w-full">
                             <h3 className={`font-semibold text-md ${task.completed ? 'text-gray-500 line-through dark:text-gray-400' : 'dark:text-gray-200'}`}>{task.title}</h3>
                             <div className="flex flex-wrap gap-2 items-center mt-2 text-xs text-gray-500 dark:text-gray-400">
@@ -971,7 +1139,7 @@ function MainDashboard({ user }) {
                       <div className="w-12 sm:w-16 shrink-0 bg-gray-50 dark:bg-[#1a1a20]"></div> 
                       <div className="flex-1 border-l border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-[#1a1a20]">
                           <select 
-                              value={activeGridDay}
+                              value={resolvedGridDay}
                               onChange={(e) => setActiveGridDay(e.target.value)}
                               className="w-full text-center py-3 font-bold text-sm bg-transparent outline-none text-blue-600 dark:text-red-400 cursor-pointer"
                               style={{ textAlignLast: 'center' }}
@@ -995,7 +1163,7 @@ function MainDashboard({ user }) {
                       </div>
                       {displayDays.map(day => (
                         <div key={day} className={`flex-1 relative border-l border-gray-200 dark:border-gray-800 
-                            ${activeGridDay === day ? 'block' : 'hidden lg:block'} 
+                            ${resolvedGridDay === day ? 'block' : 'hidden lg:block'} 
                             ${day === currentDayStr ? 'bg-blue-50/30 dark:bg-red-900/5' : ''}`}>
                             
                             {/* Horizontal Hour Lines */}
@@ -1006,7 +1174,7 @@ function MainDashboard({ user }) {
                             
                             {/* RENDER LECTURES OR TASKS */}
                             {gridContentType === 'Lectures' ? (
-                              currentClasses.filter(c => c.day === day).map((lecture) => {
+                              currentClasses.filter(c => c?.day === day).map((lecture) => {
                                   const style = getEventStyle(lecture.startTime, lecture.endTime);
                                   const colorClass = getEventColor(lecture.courseCode); 
                                   return (
@@ -1021,10 +1189,13 @@ function MainDashboard({ user }) {
                                   );
                               })
                             ) : (
-                              tasks.filter(t => {
-                                  if (!t.due || !t.time || t.completed) return false;
+                              safeTasks.filter(t => {
+                                  if (!t || typeof t.due !== 'string' || typeof t.time !== 'string' || !t.due || !t.time || t.completed) return false;
+                                  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.due)) return false;
                                   // Safely convert YYYY-MM-DD to a Day string without timezone shifts
-                                  const taskDayStr = new Date(t.due + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' });
+                                  const parsedDate = new Date(t.due + 'T12:00:00');
+                                  if (Number.isNaN(parsedDate.getTime())) return false;
+                                  const taskDayStr = parsedDate.toLocaleDateString('en-US', { weekday: 'long' });
                                   return taskDayStr === day;
                               }).map((task) => (
                                   <div key={task.id}
@@ -1052,11 +1223,11 @@ function MainDashboard({ user }) {
         <div className="flex-1 space-y-6 animate-in fade-in duration-300 w-full max-w-full overflow-x-clip">
           <div className="bg-white dark:bg-[#121215] rounded-xl shadow-sm p-6 border border-gray-100 dark:border-red-900/30">
             <h2 className="text-xl font-semibold mb-2 dark:text-red-400">Class Timetable Management</h2>
-            <p className="text-gray-500 dark:text-gray-400 text-sm mb-6">Add new lectures or delete existing slots for {activeSemester}.</p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm mb-6">Add new lectures or delete existing slots for {currentSemester}.</p>
             <form onSubmit={handleAddClass} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-gray-50 dark:bg-[#1a1a20] p-4 rounded-xl border border-gray-200 dark:border-gray-800">
               <div className="flex items-center bg-white dark:bg-[#121215] border border-gray-200 dark:border-gray-700 rounded-md pr-2 focus-within:ring-2 focus-within:ring-red-500">
                 <select value={newClass.day} onChange={(e) => setNewClass({...newClass, day: e.target.value})} className="w-full bg-transparent border-none text-gray-900 dark:text-gray-200 outline-none cursor-pointer p-2.5">
-                  {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(d => <option key={d} value={d} className="bg-white dark:bg-[#121215] text-gray-900 dark:text-gray-200">{d}</option>)}
+                  {LECTURE_DAYS.map(d => <option key={d} value={d} className="bg-white dark:bg-[#121215] text-gray-900 dark:text-gray-200">{d}</option>)}
                 </select>
               </div>
               <input type="text" placeholder="Course Code (e.g. ENR211)" value={newClass.courseCode} onChange={(e) => setNewClass({...newClass, courseCode: e.target.value})} className="p-2.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#121215] text-gray-900 dark:text-gray-200 outline-none" />
@@ -1290,7 +1461,7 @@ function MainDashboard({ user }) {
                           >
                             ⚙️ App Battery Settings
                           </button>
-                          {['xiaomi', 'redmi', 'poco', 'samsung', 'oneplus', 'oppo', 'vivo', 'realme', 'huawei'].some(m => notifStatus.manufacturer?.toLowerCase().includes(m)) && (
+                          {['xiaomi', 'redmi', 'poco', 'samsung', 'oneplus', 'oppo', 'vivo', 'realme', 'huawei'].some(m => String(notifStatus.manufacturer || '').toLowerCase().includes(m)) && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -1298,7 +1469,7 @@ function MainDashboard({ user }) {
                               }}
                               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 transition-colors cursor-pointer border border-gray-300 dark:border-gray-700 flex items-center gap-1.5"
                             >
-                              📱 Autostart Settings ({notifStatus.manufacturer ? notifStatus.manufacturer.toUpperCase() : 'OEM'})
+                              📱 Autostart Settings ({notifStatus.manufacturer ? String(notifStatus.manufacturer).toUpperCase() : 'OEM'})
                             </button>
                           )}
                         </div>

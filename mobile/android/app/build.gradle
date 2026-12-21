@@ -1,5 +1,26 @@
 apply plugin: 'com.android.application'
 
+def nonBlankSigningValue = { val ->
+    def s = val != null ? val.toString().trim() : ''
+    return s.isEmpty() ? null : s
+}
+
+def ksProps = new Properties()
+def customPropsPath = nonBlankSigningValue(project.findProperty('aio.keystorePropertiesPath'))
+def ksPropsFile = customPropsPath != null ? rootProject.file(customPropsPath) : rootProject.file('keystore.properties')
+if (ksPropsFile.isFile()) {
+    ksPropsFile.withInputStream { stream -> ksProps.load(stream) }
+}
+
+def ksStoreFileProp = nonBlankSigningValue(ksProps.getProperty('storeFile')) ?: nonBlankSigningValue(System.getenv('MK2_KEYSTORE_FILE'))
+def ksFile = ksStoreFileProp != null
+    ? (file(ksStoreFileProp).isFile() ? file(ksStoreFileProp) : rootProject.file(ksStoreFileProp))
+    : file('aio-calender-mk2.keystore')
+def ksStorePassword = nonBlankSigningValue(ksProps.getProperty('storePassword')) ?: nonBlankSigningValue(System.getenv('MK2_KEYSTORE_PASSWORD'))
+def ksKeyAlias = nonBlankSigningValue(ksProps.getProperty('keyAlias')) ?: nonBlankSigningValue(System.getenv('MK2_KEY_ALIAS'))
+def ksKeyPassword = nonBlankSigningValue(ksProps.getProperty('keyPassword')) ?: nonBlankSigningValue(System.getenv('MK2_KEY_PASSWORD'))
+def hasReleaseSigning = ksFile != null && ksFile.isFile() && ksStorePassword != null && ksKeyAlias != null && ksKeyPassword != null
+
 android {
     namespace = "com.aiocalender"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -26,17 +47,11 @@ android {
             enableV4Signing = true
         }
         release {
-            def ksFile = file('aio-calender-mk2.keystore')
-            def ksPropsFile = rootProject.file('keystore.properties')
-            if (ksFile.exists()) {
-                def ksProps = new Properties()
-                if (ksPropsFile.exists()) {
-                    ksProps.load(new FileInputStream(ksPropsFile))
-                }
+            if (hasReleaseSigning) {
                 storeFile ksFile
-                storePassword ksProps['storePassword'] ?: System.getenv('MK2_KEYSTORE_PASSWORD') ?: 'aiocalendermk2'
-                keyAlias ksProps['keyAlias'] ?: System.getenv('MK2_KEY_ALIAS') ?: 'aiocalendermk2'
-                keyPassword ksProps['keyPassword'] ?: System.getenv('MK2_KEY_PASSWORD') ?: 'aiocalendermk2'
+                storePassword ksStorePassword
+                keyAlias ksKeyAlias
+                keyPassword ksKeyPassword
             }
             v1SigningEnabled = true
             v2SigningEnabled = true
@@ -49,8 +64,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.release
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
@@ -86,4 +102,26 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def releaseSigningTasks = [
+        'assembleRelease',
+        'bundleRelease',
+        'packageRelease',
+        'packageReleaseBundle',
+        'validateSigningRelease',
+        'signReleaseBundle'
+    ] as Set
+    def requiresReleaseSigning = taskGraph.allTasks.any { task ->
+        task.project == project && releaseSigningTasks.contains(task.name)
+    }
+    if (requiresReleaseSigning && !hasReleaseSigning) {
+        throw new GradleException(
+            "Release signing credentials or keystore are missing/incomplete. " +
+            "Provide mobile/android/keystore.properties (storeFile, storePassword, keyAlias, keyPassword) " +
+            "or set MK2_KEYSTORE_PASSWORD, MK2_KEY_ALIAS, and MK2_KEY_PASSWORD environment variables " +
+            "with a valid keystore file."
+        )
+    }
 }

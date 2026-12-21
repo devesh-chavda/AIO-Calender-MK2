@@ -14,14 +14,69 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
+import java.util.concurrent.Executor;
 
 public class AIOAlarmReceiver extends BroadcastReceiver {
     public static final String ACTION_EXACT_ALARM = "com.aiocalender.AIO_EXACT_ALARM";
     public static final String CHANNEL_VIBRATE = "aio-alarm-clock-vibrate";
     public static final String CHANNEL_SILENT = "aio-alarm-clock-silent";
 
+    interface AsyncCompletion {
+        void finish();
+    }
+
+    AsyncCompletion beginAsync() {
+        final PendingResult pendingResult = goAsync();
+        return pendingResult != null ? pendingResult::finish : null;
+    }
+
+    Executor resolveExecutor() {
+        return AIOAlarmScheduler.ALARM_EXECUTOR;
+    }
+
+    static boolean shouldRemoveStoredAlarm(boolean hasExplicitId, int id) {
+        return hasExplicitId && id != AIOAlarmScheduler.TEST_ALARM_ID;
+    }
+
+    static void dispatchStorageRemoval(
+        final Context targetContext,
+        final int id,
+        final AsyncCompletion asyncCompletion,
+        final Executor executor
+    ) {
+        if (targetContext == null || executor == null) {
+            finishQuietly(asyncCompletion);
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                try {
+                    new AIOAlarmStorage(targetContext).removeAlarm(id);
+                } catch (Throwable t) {
+                    t.printStackTrace();
+                } finally {
+                    finishQuietly(asyncCompletion);
+                }
+            });
+        } catch (Throwable t) {
+            finishQuietly(asyncCompletion);
+        }
+    }
+
+    private static void finishQuietly(AsyncCompletion asyncCompletion) {
+        if (asyncCompletion != null) {
+            try {
+                asyncCompletion.finish();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (context == null || intent == null) {
+            return;
+        }
         PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock wakeLock = null;
         if (pm != null) {
@@ -34,7 +89,7 @@ public class AIOAlarmReceiver extends BroadcastReceiver {
             } catch (Exception e1) {
                 try {
                     wakeLock = pm.newWakeLock(
-                        PowerManager.PARTIAL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        PowerManager.PARTIAL_WAKE_LOCK,
                         "aiocalender:exact_alarm_wake"
                     );
                     wakeLock.acquire(10000);
@@ -43,8 +98,12 @@ public class AIOAlarmReceiver extends BroadcastReceiver {
             }
         }
 
+        final boolean hasExplicitId = intent.hasExtra("id");
+        final int id = hasExplicitId
+            ? intent.getIntExtra("id", AIOAlarmScheduler.TEST_ALARM_ID)
+            : AIOAlarmScheduler.TEST_ALARM_ID;
+
         try {
-            int id = intent.getIntExtra("id", 1000);
             String title = intent.getStringExtra("title");
             if (title == null || title.isEmpty()) {
                 title = "📚 Lecture Reminder";
@@ -61,16 +120,10 @@ public class AIOAlarmReceiver extends BroadcastReceiver {
 
             Intent openAppIntent = new Intent(context, MainActivity.class);
             openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
-            }
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
             PendingIntent contentPendingIntent = PendingIntent.getActivity(context, id, openAppIntent, pendingFlags);
 
-            int smallIconResId = context.getResources().getIdentifier("ic_stat_icon_config_sample", "drawable", context.getPackageName());
-            if (smallIconResId == 0) {
-                smallIconResId = context.getApplicationInfo().icon;
-            }
+            int smallIconResId = R.drawable.ic_stat_icon_config_sample;
 
             Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             if (soundUri == null) {
@@ -113,9 +166,6 @@ public class AIOAlarmReceiver extends BroadcastReceiver {
             if (nm != null) {
                 nm.notify(id, builder.build());
             }
-
-            // Remove from stored alarms once delivered
-            new AIOAlarmStorage(context).removeAlarm(id);
         } catch (Exception e) {
             e.printStackTrace();
         } finally {
@@ -125,6 +175,14 @@ public class AIOAlarmReceiver extends BroadcastReceiver {
                 } catch (Exception ignored) {
                 }
             }
+        }
+
+        // Remove only regular stored alarms once delivered, off the main/broadcast thread
+        if (shouldRemoveStoredAlarm(hasExplicitId, id)) {
+            final Context resolvedAppContext = context.getApplicationContext();
+            final Context targetContext = resolvedAppContext != null ? resolvedAppContext : context;
+            final AsyncCompletion asyncCompletion = beginAsync();
+            dispatchStorageRemoval(targetContext, id, asyncCompletion, resolveExecutor());
         }
     }
 

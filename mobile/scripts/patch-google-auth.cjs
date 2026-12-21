@@ -311,7 +311,6 @@ public class GoogleAuth extends Plugin {
     urlConnection.setInstanceFollowRedirects(true);
     String stringResponse = fromStream(new BufferedInputStream(urlConnection.getInputStream()));
 
-    Log.d("AuthenticatedBackend", "token: " + authToken + ", verification: " + stringResponse);
     JSONObject jsonResponse = new JSONObject(stringResponse);
     int expires_in = jsonResponse.getInt(FIELD_TOKEN_EXPIRES_IN);
     if (expires_in < KAssumeStaleTokenSec) {

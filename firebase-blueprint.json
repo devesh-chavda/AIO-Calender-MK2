@@ -2,20 +2,103 @@
   "entities": {
     "UserWorkspace": {
       "title": "UserWorkspace",
-      "description": "Stores a user's semester class schedules, tasks/deadlines, and notification preferences.",
+      "description": "Strict 9-field user workspace and profile document enforced by firestore.rules (unused fields/maps such as settings, preferences, metadata, activeSemester, theme, status, lastLogin, name, and id are rejected).",
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "schedules": {
           "type": "object",
-          "description": "Map of semester names to lists of scheduled classes."
+          "maxProperties": 30,
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "description": "Optional map of semester names to lists of scheduled class slot objects (max 30 semesters enforced by firestore.rules; per-slot fields day, courseCode, courseName, section, startTime, endTime, building, room, id and max 250 classes/semester are sanitized client-side in web/src/sanitize.js and web/src/App.jsx due to CEL iteration limits)."
         },
         "tasks": {
           "type": "array",
-          "description": "List of academic tasks, assignments, exams, and events."
+          "maxItems": 500,
+          "items": {
+            "type": "object"
+          },
+          "description": "Optional list of academic tasks, assignments, exams, and events (max 500 items enforced by firestore.rules; per-task fields id, title, due, time, location, type, completed are sanitized client-side in web/src/sanitize.js and web/src/App.jsx due to CEL iteration limits)."
         },
         "notifSettings": {
           "type": "object",
-          "description": "User preferences for class and task notifications and haptics."
+          "additionalProperties": false,
+          "description": "Optional user preferences for class and task notifications and haptics (strict 6-key schema enforced by firestore.rules).",
+          "properties": {
+            "classNotifs": {
+              "type": "boolean",
+              "description": "Enable or disable class reminder notifications (optional)."
+            },
+            "classLeadTime": {
+              "type": "string",
+              "enum": ["5", "10", "15", "20", "30", "45", "60"],
+              "description": "Minutes before class start time to trigger reminder (optional)."
+            },
+            "taskNotifs": {
+              "type": "boolean",
+              "description": "Enable or disable task deadline reminder notifications (optional)."
+            },
+            "taskLeadTime": {
+              "type": "string",
+              "enum": ["15", "60", "1440", "10080"],
+              "description": "Minutes before task deadline to trigger reminder (optional)."
+            },
+            "taskRepeatFrequency": {
+              "type": "string",
+              "enum": ["once", "daily", "hourly"],
+              "description": "Repeat interval for task notifications (optional)."
+            },
+            "vibrateEnabled": {
+              "type": "boolean",
+              "description": "Enable or disable vibration for notifications (optional)."
+            }
+          }
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Optional user email address (max 254 chars; must equal '' or match request.auth.token.email)."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional user display name (max 100 chars)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(|https://.*)$",
+          "description": "Optional user profile photo URL (max 2048 chars; must equal '' or start with https://)."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated Firebase user UID (optional on create, 1-128 chars, must equal request.auth.uid; immutable and non-strippable on update once present)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Optional ISO 8601 timestamp string of last workspace update (max 50 chars)."
+        },
+        "createdAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 50,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$"
+            },
+            {
+              "type": "object",
+              "description": "Firestore Timestamp value."
+            }
+          ],
+          "description": "Optional workspace creation timestamp (Firestore Timestamp or ISO 8601 string <= 50 chars); immutable, non-strippable, and cannot be retroactively injected on update."
         }
       }
     }
@@ -25,7 +108,7 @@
       "schema": {
         "$ref": "#/entities/UserWorkspace"
       },
-      "description": "Per-user workspace document keyed by the authenticated Firebase user UID."
+      "description": "Per-user workspace document keyed by Firebase Auth UID (userId must match ^[a-zA-Z0-9_-]+$ and 1-128 chars; owner-only read/create/update/delete where request.auth.uid == userId; /users collection listing denied; applies to both (default) and ai-studio-aiocalender-62e59b5f-324d-498b-8697-7b3619f93095 databases)."
     }
   }
 }
