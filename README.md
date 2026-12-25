@@ -1,23 +1,40 @@
-# AIO Calender MK2 (v2.0)
+# AIO Calender MK2 (v3.2.0)
 
-[![Release](https://img.shields.io/badge/release-v2.0.0--stable-blue.svg)](https://github.com/devesh-chavda/AIO-Calender-MK2/releases)
-[![Platform](https://img.shields.io/badge/platform-Android%207.0%20to%2017%2B%20%7C%20Web-brightgreen.svg)](#platform-support)
+[![Release](https://img.shields.io/badge/release-v3.2.0--production-blue.svg)](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0)
+[![Platform](https://img.shields.io/badge/platform-Android%207.0%20to%2017%2B%20%7C%20Windows%20x64%20%7C%20Web-brightgreen.svg)](#downloads-v320)
 [![React](https://img.shields.io/badge/React-19.2-blue?logo=react)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-8.2-646CFF?logo=vite)](https://vitejs.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?logo=vite)](https://vitejs.dev/)
 [![Capacitor](https://img.shields.io/badge/Capacitor-8.5-119EFF?logo=capacitor)](https://capacitorjs.com/)
+[![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri)](https://tauri.app/)
 [![Firebase](https://img.shields.io/badge/Firebase-v12-FFCA28?logo=firebase)](https://firebase.google.com/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](#license)
 
-> **AIO Calender MK2** is the second-generation, production-grade academic management platform built for modern university students and educators. Combining a lightning-fast responsive web client with a native Android exact-alarm engine, MK2 ensures you never miss a lecture, lab session, or assignment deadline.
+> **AIO Calender MK2** is the second-generation, production-hardened academic management platform built for modern university students and educators. Combining a fast responsive web client, a native Windows x64 Tauri v2 desktop app, and a native Android exact-alarm engine, MK2 ensures you never miss a lecture, lab session, or assignment deadline.
 
+- **Latest GitHub Release (`v3.2.0`)**: [https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0)
 - **Primary Web URL**: [https://aio-calender-mk2.vercel.app](https://aio-calender-mk2.vercel.app)
 - **Secondary Domain (Redirects to Primary)**: [https://aio-calander-mk2.vercel.app](https://aio-calander-mk2.vercel.app)
 - **Android Application ID**: `com.aiocalendermk2`
 
 ---
 
+## Downloads (`v3.2.0`)
+
+Production-hardened release builds incorporating all **P01–P25** security, reliability, and optimization updates are published on [GitHub Releases](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0):
+
+| Platform | File | Size | SHA-256 |
+|---|---|---:|---|
+| **Android (API 24–36+)** | [`AIO-Calender-MK2.apk`](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/download/v3.2.0/AIO-Calender-MK2.apk) | `1.47 MiB` (`1,545,581` B) | `BD83DA9B7E779A1EC7FC6970F03BF0378D9094CD0B1A5C2A625987916330E96D` |
+| **Windows x64 (Portable)** | [`AIO-Calender-MK2-Portable.exe`](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/download/v3.2.0/AIO-Calender-MK2-Portable.exe) | `9.43 MiB` (`9,888,768` B) | `AF173697675A415F83E757F00783A0CF1DA4008B754C4148C2B2FB5AF7E1F5BF` |
+| **Windows x64 (Installer)** | [`AIO-Calender-MK2-Setup.exe`](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/download/v3.2.0/AIO-Calender-MK2-Setup.exe) | `2.25 MiB` (`2,358,670` B) | `766466602A5D9C2FFEF8B521A7EFC6FE6AC65F858E335781680837240E739764` |
+
+*(Locally staged in git-ignored `optimized-builds/`; pre-hardening baseline binaries are preserved untouched in `initial-builds/`.)*
+
+---
+
 ## Table of Contents
 
+- [Downloads (`v3.2.0`)](#downloads-v320)
 - [Overview & The MK2 Evolution](#overview--the-mk2-evolution)
 - [Key Features](#key-features)
   - [1. Unified Academic Timetable & Grid Matrix](#1-unified-academic-timetable--grid-matrix)
@@ -37,6 +54,7 @@
   - [Capacitor Sync](#capacitor-sync)
   - [Keystore & Release Signing](#keystore--release-signing)
   - [Building the Signed Release APK](#building-the-signed-release-apk)
+- [Windows Desktop Build (Tauri v2)](#windows-desktop-build-tauri-v2)
 - [Security Invariants & Privacy Guardrails](#security-invariants--privacy-guardrails)
 - [Point of Return & Backup Policy](#point-of-return--backup-policy)
 - [License](#license)
@@ -111,9 +129,10 @@ Aggressive battery management software on popular OEM brands (Samsung One UI, Xi
 | Layer | Technology |
 |---|---|
 | **Frontend Framework** | [React 19.2](https://react.dev/) |
-| **Build Tooling & Bundler** | [Vite 8.2](https://vitejs.dev/) with Rolldown / ESBuild |
+| **Build Tooling & Bundler** | [Vite 8.3](https://vitejs.dev/) with Rolldown chunk splitting |
 | **Styling & Design System** | [Tailwind CSS v4](https://tailwindcss.com/) with Dark Mode support |
 | **Mobile Runtime** | [Capacitor 8.5](https://capacitorjs.com/) |
+| **Windows Desktop Runtime** | [Tauri v2](https://tauri.app/) (Rust + WebView2, RFC 8252 loopback OAuth) |
 | **Native Android Layer** | Java 17, Android SDK 24-36, Jetpack Core, AlarmManager |
 | **Authentication** | Firebase Auth + `@codetrix-studio/capacitor-google-auth` |
 | **Database & Real-Time Sync**| Cloud Firestore (Firebase SDK v12) |
@@ -126,17 +145,19 @@ Aggressive battery management software on popular OEM brands (Samsung One UI, Xi
 ```text
 aio-calender-mk2/
 ├── web/                                 # 🌐 Web Frontend & Vercel Target
-│   ├── src/                             # React 19 components & UI (FROZEN)
-│   ├── public/                          # Web assets & icons
+│   ├── src/                             # React 19 components, sanitizers & sync helpers
+│   ├── public/                          # Web assets & externalized init script
+│   ├── tests/                           # Web unit/integration tests (47/47)
 │   ├── index.html                       # Web entry point
-│   ├── vite.config.js                   # Vite bundler config
+│   ├── desktop-auth.html                # Hardened RFC 8252 loopback OAuth relay
+│   ├── vite.config.js                   # Vite bundler & chunk-splitting config
 │   ├── eslint.config.js                 # ESLint rules
 │   ├── package.json                     # Web-specific dependencies & scripts
-│   └── vercel.json                      # Vercel routing & edge rewrites
+│   └── vercel.json                      # Vercel headers, redirects & rewrites
 │
-├── mobile/                              # 📱 Android Native Project (FROZEN)
+├── mobile/                              # 📱 Android Native Project
 │   ├── android/                         # Full native Android Studio project (SDK 24-36)
-│   │   ├── app/                         # App module, Java sources, manifests
+│   │   ├── app/                         # App module, Java sources, R8 rules, manifests
 │   │   ├── build.gradle                 # Native Gradle build scripts
 │   │   └── variables.gradle             # Global SDK versions (minSdk 24, compileSdk 36)
 │   ├── assets/                          # App icon & splash screen sources
@@ -145,13 +166,22 @@ aio-calender-mk2/
 │   └── scripts/
 │       └── patch-google-auth.cjs        # Postinstall patch for Capacitor Google Auth
 │
-├── desktop/                             # 💻 Windows Native Project (v3.0 Target)
+├── desktop/                             # 💻 Windows x64 Native Project (Tauri v2)
+│   ├── src-tauri/                       # Rust backend, loopback server, CSP & capabilities
 │   ├── README.md                        # Architecture documentation for Windows client
 │   └── package.json                     # Desktop run & build scripts
 │
-├── release-builds/                      # 📦 Local Binary Staging (GIT-IGNORED)
-│   ├── AIO-Calender-MK2.apk             # Android Release APK (v2.0)
-│   └── AIO-Calender-MK2-Setup.exe       # Windows Native x64 Executable (v3.0)
+├── optimized-builds/                    # 🚀 Hardened v3.2.0 Release Binaries (GIT-IGNORED)
+│   ├── AIO-Calender-MK2.apk             # R8-minified signed Android Release APK (1.47 MiB)
+│   ├── AIO-Calender-MK2-Portable.exe    # Windows x64 Standalone Portable Executable (9.43 MiB)
+│   └── AIO-Calender-MK2-Setup.exe       # Windows x64 NSIS Setup Installer (2.25 MiB)
+│
+├── initial-builds/                      # 🛡️ Pre-hardening Baseline Binaries (GIT-IGNORED, untouched)
+│   ├── AIO-Calender-MK2.apk             # Baseline Android Release APK
+│   ├── AIO-Calender-MK2-Portable.exe    # Baseline Windows Portable Executable
+│   └── AIO-Calender-MK2-Setup.exe       # Baseline Windows Setup Installer
+│
+├── checkpoints/                         # 🗄️ Permanent Milestone Backup Bundles/Archives
 │
 ├── .gitignore                           # Strict ignore rules protecting secrets & binaries
 ├── .vercelignore                        # Strict isolation for Vercel deployment
@@ -239,34 +269,51 @@ Or directly from `mobile/android`:
 cd mobile/android
 ./gradlew assembleRelease
 ```
-The production signed APK will be generated at:
+The production R8-minified, signed APK is generated at:
 `mobile/android/app/build/outputs/apk/release/app-release.apk`
 and staged for distribution at:
-`release-builds/AIO-Calender-MK2.apk`
+`optimized-builds/AIO-Calender-MK2.apk`
+
+> Release signing is **fail-closed**: builds without `mobile/android/keystore.properties` or `MK2_KEYSTORE_PASSWORD` / `MK2_KEY_ALIAS` / `MK2_KEY_PASSWORD` environment variables fail immediately with a `GradleException` (no hardcoded fallback passwords).
+
+---
+
+## Windows Desktop Build (Tauri v2)
+
+Build both the Windows x64 Portable executable and NSIS Setup installer from the root monorepo directory:
+```bash
+npm run build:desktop
+```
+Outputs are copied automatically to:
+- `optimized-builds/AIO-Calender-MK2-Portable.exe`
+- `optimized-builds/AIO-Calender-MK2-Setup.exe`
+
+*(The desktop client does not modify Windows Registry autostart keys; background persistence is managed strictly via the in-memory System Tray lifecycle.)*
 
 ---
 
 ## Security Invariants & Privacy Guardrails
 
-1. **Zero Secrets in Git**: Keystore binaries (`*.keystore`, `*.jks`), private credentials (`*.json`), and environment secrets (`.env*`) are strictly blocked by `.gitignore`.
+1. **Zero Secrets in Git or Vercel**: Keystore binaries (`*.keystore`, `*.jks`), `keystore.properties`, private credentials (`*.json`), and environment secrets (`.env*`) are strictly blocked by `.gitignore` and `.vercelignore`.
 2. **Authorized Account Isolation**: Testing and user data synchronization are strictly bound to the authorized project administrator account (`Deveshchavda207@gmail.com`).
-3. **Firestore Access Control**: All write and read operations are restricted to `request.auth.uid == userId`. No unauthenticated queries or cross-account access are permitted.
-4. **Domain Enforcement**: Primary production traffic is strictly served from `aio-calender-mk2.vercel.app`, with automatic HTTP 308 permanent redirect from `aio-calander-mk2.vercel.app`.
+3. **Hardened Firestore Access Control**: Strict 9-field workspace allowlist, 6-key `notifSettings` validation, `uid`/`createdAt` immutability, `userId` regex & length checks, `email`/`photoURL` validation, and owner-only enforcement (`request.auth.uid == userId`). Verified with `223/223` dual-DB emulator tests and live unauthenticated `HTTP 403` enforcement.
+4. **Domain & Header Enforcement**: Primary production traffic is served from `aio-calender-mk2.vercel.app` with hardened `CSP`, `X-Frame-Options: DENY`, `nosniff`, `Permissions-Policy`, and `HSTS` headers; `aio-calander-mk2.vercel.app` redirects to the primary domain.
 
 ---
 
 ## Point of Return & Backup Policy
 
 All verified milestone states are recorded via annotated git tags:
-```bash
-# Example milestone tag
-git tag -a v2.0.0-stable-milestone -m "AIO Calender MK2 Production Milestone v2.0"
-git push origin --tags
-```
+- `v2.0.0-stable-milestone` — Verified v2.0 baseline
+- `v3.0.0-stable-milestone` — Windows x64 Native Client & RFC 8252 Loopback OAuth release
+- `v3.1.0-pre-testing-checkpoint` — Pre-testing baseline prior to `P01`–`P25` hardening
+- [`v3.2.0`](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0) — Production-hardened release (`P01`–`P25`) with Android APK and Windows x64 `.exe` release assets
+
+Pre-hardening binaries remain preserved untouched in `initial-builds/`, while hardened release rebuilds are emitted exclusively to `optimized-builds/`.
 
 To create a local standalone recovery bundle:
 ```bash
-git bundle create aio-calender-mk2-backup-v2.0.bundle --all
+git bundle create aio-calender-mk2-backup-v3.2.bundle --all
 ```
 
 ---
