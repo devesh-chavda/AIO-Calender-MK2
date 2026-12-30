@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -194,7 +195,7 @@ test('Crawler hygiene: web/public/robots.txt and web/dist/robots.txt allow / and
 test('Public info pages: privacy.html, about.html, and info-page.css are CSP-compliant, synced to dist, and linked cleanly', () => {
   const distDir = path.join(WEB_DIR, 'dist');
   const publicDir = path.join(WEB_DIR, 'public');
-  const staticAssets = ['about.html', 'privacy.html', 'info-page.css'];
+  const staticAssets = ['about.html', 'privacy.html', 'info-page.css', 'app-init.js'];
 
   for (const name of staticAssets) {
     const pubPath = path.join(publicDir, name);
@@ -215,6 +216,31 @@ test('Public info pages: privacy.html, about.html, and info-page.css are CSP-com
   assert.equal(FORBIDDEN_CDN_RE.test(infoCss), false, 'info-page.css must not reference third-party CDNs');
   assert.equal(infoCss.includes('aio-calander-mk2.vercel.app'), false);
 
+  // Ensure explicit light mode is never overridden by OS dark prefers-color-scheme,
+  // and dark OS preference applies to both vars and brand-link when JS is disabled.
+  assert.equal(/@media\s*\(\s*prefers-color-scheme:\s*dark\s*\)\s*\{\s*:root\s*\{/i.test(infoCss), false, 'info-page.css must not unconditionally override :root under prefers-color-scheme: dark');
+  assert.ok(infoCss.includes(':root:not(.light)'), 'info-page.css must scope prefers-color-scheme: dark variables to :root:not(.light)');
+  assert.ok(infoCss.includes('html:not(.light) .brand-link'), 'info-page.css must scope dark brand-link gradient for no-JS dark OS');
+  assert.ok(infoCss.includes('html.light'), 'info-page.css must explicitly define html.light tokens and color-scheme');
+  assert.ok(infoCss.includes('html.dark'), 'info-page.css must explicitly define html.dark tokens and color-scheme');
+
+  // Verify app-init.js behavior for dark default, explicit light, and throwing storage.
+  const appInitJs = fs.readFileSync(path.join(publicDir, 'app-init.js'), 'utf8');
+  const runAppInit = (getItemImpl) => {
+    const classes = new Set();
+    const sandbox = {
+      localStorage: { getItem: getItemImpl },
+      document: { documentElement: { classList: { add: (c) => classes.add(c) } } },
+      console: { warn: () => {} },
+    };
+    vm.runInNewContext(appInitJs, sandbox);
+    return classes;
+  };
+  assert.deepEqual([...runAppInit(() => null)], ['dark']);
+  assert.deepEqual([...runAppInit(() => 'dark')], ['dark']);
+  assert.deepEqual([...runAppInit(() => 'light')], ['light']);
+  assert.deepEqual([...runAppInit(() => { throw new Error('blocked'); })], []);
+
   for (const [name, html] of [['about.html', aboutHtml], ['privacy.html', privacyHtml]]) {
     assertHtmlNoInlineOrCdn(`web/public/${name}`, html);
     assert.ok(html.includes('href="/info-page.css"'), `${name} must load /info-page.css`);
@@ -234,7 +260,10 @@ test('Public info pages: privacy.html, about.html, and info-page.css are CSP-com
   assert.ok(appJsx.includes('href="https://github.com/devesh-chavda/AIO-Calender-MK2"'), 'App.jsx login card must link to GitHub repo');
 
   const desktopAuthHtml = fs.readFileSync(path.join(WEB_DIR, 'desktop-auth.html'), 'utf8');
-  assert.ok(desktopAuthHtml.includes('href="/privacy.html"'), 'desktop-auth.html footer must link to /privacy.html');
+  assert.ok(
+    /<a\b[^>]*href="\/privacy\.html"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>/i.test(desktopAuthHtml),
+    'desktop-auth.html footer Privacy link must open in a new tab with rel="noopener noreferrer" to preserve active OAuth query params'
+  );
 });
 
 const FORBIDDEN_CDN_RE = /upload\.wikimedia\.org|gstatic\.com|11\.3\.1|firebasejs|unpkg|jsdelivr|cdnjs/i;

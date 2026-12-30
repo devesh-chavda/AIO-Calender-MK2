@@ -14,7 +14,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     --bg: #0a0a0c;
     --surface: #121215;
     --border: #27272a;
@@ -26,6 +26,13 @@
     --badge-bg: rgba(99, 102, 241, 0.15);
     --badge-text: #c7d2fe;
     --code-bg: #1f1f23;
+  }
+
+  html:not(.light) .brand-link {
+    background: linear-gradient(to right, #ef4444, #a855f7, #818cf8);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
   }
 }
 
@@ -44,8 +51,19 @@ html.dark {
   --code-bg: #1f1f23;
 }
 
-html:not(.dark) {
+html.light {
   color-scheme: light;
+  --bg: #f9fafb;
+  --surface: #ffffff;
+  --border: #e5e7eb;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --text-subtle: #6b7280;
+  --link: #4f46e5;
+  --link-hover: #3730a3;
+  --badge-bg: #eef2ff;
+  --badge-text: #3730a3;
+  --code-bg: #f3f4f6;
 }
 
 * {
