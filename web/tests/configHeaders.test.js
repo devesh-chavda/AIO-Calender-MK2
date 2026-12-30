@@ -112,10 +112,20 @@ test('Crawler hygiene: web/public/robots.txt and web/dist/robots.txt allow / and
   const publicBuf = fs.readFileSync(publicRobotsPath);
   const distBuf = fs.readFileSync(distRobotsPath);
   assert.equal(Buffer.compare(distBuf, publicBuf), 0, 'web/dist/robots.txt must match web/public/robots.txt byte-for-byte');
-  assert.equal(
-    publicBuf.length >= 3 && publicBuf[0] === 0xef && publicBuf[1] === 0xbb && publicBuf[2] === 0xbf,
-    false,
-    'web/public/robots.txt must not start with a UTF-8 BOM'
+  assert.equal(publicBuf.length >= 3 && publicBuf[0] === 0xef && publicBuf[1] === 0xbb && publicBuf[2] === 0xbf, false, 'web/public/robots.txt must not start with a UTF-8 BOM');
+
+  const gscFile = 'googlef402d0277e947e89.html';
+  const publicGscPath = path.join(WEB_DIR, 'public', gscFile);
+  const distGscPath = path.join(WEB_DIR, 'dist', gscFile);
+  assert.equal(fs.existsSync(publicGscPath), true, `web/public/${gscFile} must exist`);
+  assert.equal(fs.existsSync(distGscPath), true, `web/dist/${gscFile} must exist`);
+  assert.equal(fs.readFileSync(publicGscPath, 'utf8'), `google-site-verification: ${gscFile}`);
+  assert.equal(Buffer.compare(fs.readFileSync(distGscPath), fs.readFileSync(publicGscPath)), 0);
+
+  const indexHtml = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.includes('<meta name="google-site-verification" content="lsGG3MJ_Bk7pJdcfsMMz-bjEO5GylLfG9E0PkbS4ut0" />'),
+    'web/index.html must include Google Search Console verification meta tag'
   );
 
   const publicContent = publicBuf.toString('utf8');
@@ -286,7 +296,13 @@ function collectRelativeFiles(dirPath, baseDir = dirPath) {
 function assertHtmlNoInlineOrCdn(label, html) {
   assert.ok(!/<style[\s>]/i.test(html), `${label} must not contain inline <style>`);
   const scriptMatches = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-  assert.ok(scriptMatches.length > 0, `${label} must load external scripts`);
+  const baseName = path.basename(label);
+  const isGscVerificationFile =
+    /^google[0-9a-f]{16}\.html$/.test(baseName) &&
+    html.trim() === `google-site-verification: ${baseName}`;
+  if (!isGscVerificationFile) {
+    assert.ok(scriptMatches.length > 0, `${label} must load external scripts`);
+  }
   for (const [, attrs, body] of scriptMatches) {
     assert.ok(/\bsrc\s*=/i.test(attrs), `${label} <script> must use src attribute`);
     assert.equal(body.trim(), '', `${label} <script> body must be empty`);
