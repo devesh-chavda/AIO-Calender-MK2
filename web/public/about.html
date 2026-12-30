@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>About — AIO Calender MK2</title>
+    <meta name="description" content="Learn about AIO Calender MK2, an open-source student timetable, schedule, and deadline sync app for Web, Windows, and Android." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/info-page.css" />
+    <script src="/app-init.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand-link" href="/">AIO Calender MK2</a>
+        <nav class="top-nav" aria-label="Primary navigation">
+          <a href="/">App</a>
+          <a href="/about.html" aria-current="page">About</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </header>
+
+      <main class="card">
+        <span class="badge">Open-Source Student Productivity Tool</span>
+        <h1>About AIO Calender MK2</h1>
+        <p class="meta">Primary web app: <code>https://aio-calender-mk2.vercel.app</code> &bull; License: MIT</p>
+
+        <p>
+          <strong>AIO Calender MK2</strong> is an open-source academic timetable, lecture schedule, and deadline management application designed for students who want a fast, reliable schedule synced across their devices without ads, subscriptions, or tracking.
+        </p>
+
+        <h2>Supported Platforms</h2>
+        <ul>
+          <li><strong>Web App:</strong> Fast React + Vite client hosted on Vercel with dark/light mode and real-time sync.</li>
+          <li><strong>Windows Desktop (x64):</strong> Lightweight Tauri v2 native app featuring minimal memory usage and an optional in-memory System Tray lifecycle (no Windows Registry autostart modifications).</li>
+          <li><strong>Android App:</strong> Capacitor-based native client supporting Android 7.0 (API 24) through Android 16/17+ (API 36+) with local exact alarms via <code>AlarmManager.setAlarmClock()</code> and reboot resilience.</li>
+        </ul>
+
+        <h2>Key Features</h2>
+        <ul>
+          <li><strong>Daily Agenda &amp; Weekly Grid Matrix:</strong> Switch between a focused list view and an 8:00 AM–8:00 PM timetable grid with a live current-time indicator.</li>
+          <li><strong>Multi-Semester Organization:</strong> Keep separate class schedules across academic terms without mixing data.</li>
+          <li><strong>Tasks &amp; Deadline Tracking:</strong> Track assignments, exams, and deliverables with configurable lead-time alerts on native Android and Windows clients.</li>
+          <li><strong>Real-Time Cloud Sync &amp; Offline Support:</strong> Data syncs via Firebase Cloud Firestore with multi-tab offline caching and strict per-user access control rules.</li>
+        </ul>
+
+        <h2>How Windows Desktop Sign-In Works (RFC 8252)</h2>
+        <p>
+          To keep Google authentication secure and avoid asking users to enter passwords inside an embedded desktop webview, the Windows client uses the <strong>RFC 8252 loopback OAuth</strong> pattern:
+        </p>
+        <ul>
+          <li>The desktop app opens an ephemeral local listener on <code>127.0.0.1</code> and generates a random anti-CSRF <code>state</code> nonce.</li>
+          <li>It opens your default system browser to <code>/desktop-auth.html</code> on <code>aio-calender-mk2.vercel.app</code>.</li>
+          <li>After you sign in with Google, the relay page redirects the temporary auth credential directly back to your local desktop app on <code>127.0.0.1</code>.</li>
+          <li><code>/desktop-auth.html</code> is solely an OAuth relay helper for the Windows app; it uses <code>no-store</code> caching, <code>no-referrer</code>, and <code>noindex, nofollow</code> crawler directives.</li>
+        </ul>
+
+        <h2>Open Source &amp; Transparency</h2>
+        <p>
+          The complete source code, Firestore security rules, release binaries, and security hardening history are publicly auditable on GitHub:
+          <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer">github.com/devesh-chavda/AIO-Calender-MK2</a>.
+        </p>
+        <p>
+          For details on how your account and schedule data are handled, please review the <a href="/privacy.html">Privacy Policy</a> or <a href="/">return to the app</a>.
+        </p>
+      </main>
+
+      <footer class="site-footer">
+        <span>AIO Calender MK2 &bull; Open Source (MIT)</span>
+        <div class="footer-links">
+          <a href="/">Back to App</a>
+          <a href="/privacy.html">Privacy Policy</a>
+          <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

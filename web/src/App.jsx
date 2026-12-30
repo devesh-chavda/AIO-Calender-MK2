@@ -288,6 +288,13 @@ export default function App() {
             </svg>
             {isLoggingIn ? 'Waiting for browser sign-in...' : 'Continue with Google'}
           </button>
+          <nav aria-label="App information" className="mt-6 flex items-center justify-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+            <a href="/about.html" className="hover:text-gray-700 dark:hover:text-gray-200 hover:underline transition-colors">About</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="/privacy.html" className="hover:text-gray-700 dark:hover:text-gray-200 hover:underline transition-colors">Privacy</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer" className="hover:text-gray-700 dark:hover:text-gray-200 hover:underline transition-colors">GitHub</a>
+          </nav>
         </div>
       </div>
     );

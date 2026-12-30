@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Privacy Policy — AIO Calender MK2</title>
+    <meta name="description" content="Privacy Policy for AIO Calender MK2 explaining Google Sign-In, Cloud Firestore data storage, zero tracking, and RFC 8252 desktop OAuth." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/info-page.css" />
+    <script src="/app-init.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand-link" href="/">AIO Calender MK2</a>
+        <nav class="top-nav" aria-label="Primary navigation">
+          <a href="/">App</a>
+          <a href="/about.html">About</a>
+          <a href="/privacy.html" aria-current="page">Privacy</a>
+          <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </header>
+
+      <main class="card">
+        <span class="badge">Privacy &amp; Data Handling</span>
+        <h1>Privacy Policy</h1>
+        <p class="meta">Effective date: December 30, 2026 &bull; Applies to <code>aio-calender-mk2.vercel.app</code>, Android, and Windows clients</p>
+
+        <p>
+          <strong>AIO Calender MK2</strong> is an open-source student timetable and schedule synchronization app. We collect only the minimum data required to sign you in and sync your personal schedule across devices. There are <strong>no ads</strong>, <strong>no behavioral tracking scripts</strong>, and <strong>no sale or rental of personal data</strong>.
+        </p>
+
+        <h2>1. Information We Store</h2>
+        <ul>
+          <li><strong>Google Sign-In / Firebase Authentication:</strong> When you choose to sign in with Google, Firebase Authentication receives basic account identifiers from Google OAuth (your unique user ID, display name, email address, and profile photo URL) solely to authenticate your session.</li>
+          <li><strong>Schedule &amp; Task Data (Cloud Firestore):</strong> Your academic semesters, lecture schedules, tasks/deadlines, and notification preferences are stored in Google Cloud Firestore strictly under your private user path (<code>/users/{uid}</code>). Hardened Firestore security rules restrict reads and writes exclusively to your authenticated user ID.</li>
+          <li><strong>Local Device Storage:</strong> Your UI theme preference, active semester selection, and Firestore offline cache are stored locally in your browser or device. On Android, alarm schedules are stored locally in device-protected storage so scheduled reminders survive device reboots. On Windows, desktop tray preferences are stored locally in <code>desktop-config.json</code>.</li>
+        </ul>
+
+        <h2>2. Zero Ads, Tracking, or Data Selling</h2>
+        <p>
+          AIO Calender MK2 does not run third-party advertising networks, marketing pixels, or analytics trackers. We do not sell, rent, or broker your personal information to any third party.
+        </p>
+        <p>
+          Infrastructure processing is limited strictly to the services required to host and sync the app:
+        </p>
+        <ul>
+          <li><strong>Google Firebase</strong> (Authentication and Cloud Firestore database storage)</li>
+          <li><strong>Vercel</strong> (Static web hosting and HTTP security header delivery)</li>
+        </ul>
+
+        <h2>3. Windows Desktop Loopback Sign-In (RFC 8252)</h2>
+        <p>
+          When signing into the Windows desktop app, your default web browser opens <code>https://aio-calender-mk2.vercel.app/desktop-auth.html</code> with an ephemeral local port and a random anti-CSRF <code>state</code> value. After Google authentication completes, the relay redirects the credential strictly to <code>http://127.0.0.1:&lt;port&gt;/callback</code> on your own device.
+        </p>
+        <p>
+          The desktop auth relay sends <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>, and <code>X-Robots-Tag: noindex, nofollow</code>, and does not persist your OAuth tokens on the web server.
+        </p>
+
+        <h2>4. Security Controls</h2>
+        <ul>
+          <li>All web and API connections use HTTPS encryption.</li>
+          <li>Strict Content Security Policy (CSP), <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code>, and restrictive <code>Permissions-Policy</code> headers are enforced on the web deployment.</li>
+          <li>Client-side input sanitization and server-side Firestore schema validation rules protect against malformed or unauthorized document writes.</li>
+        </ul>
+
+        <h2>5. Your Data Controls &amp; Deletion</h2>
+        <p>
+          You can add, edit, or delete your classes, semesters, and tasks directly inside the app at any time. You can also revoke AIO Calender MK2's sign-in permission from your Google Account's third-party access settings. For deletion requests, questions, or security reports regarding the open-source project, please open an issue in the public repository.
+        </p>
+
+        <h2>6. Open Source &amp; Policy Updates</h2>
+        <p>
+          The source code and security rules for AIO Calender MK2 are available at
+          <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer">github.com/devesh-chavda/AIO-Calender-MK2</a>.
+          Material updates to this policy will be reflected on this page with an updated effective date.
+        </p>
+      </main>
+
+      <footer class="site-footer">
+        <span>AIO Calender MK2 &bull; Open Source (MIT)</span>
+        <div class="footer-links">
+          <a href="/">Back to App</a>
+          <a href="/about.html">About</a>
+          <a href="https://github.com/devesh-chavda/AIO-Calender-MK2" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

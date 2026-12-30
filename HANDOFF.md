@@ -384,3 +384,24 @@ git clone checkpoints/aio-calender-mk2-backup-v3.1-pre-testing.bundle aio-calend
   - Verified full dual-DB Firestore Local Emulator rules suite (`npm run test:rules`): `10/10` original + `113/113` extended (`(default)`) + `100/100` Named DB assertions pass.
 - **Live Deployment & Compatibility Boundary (`firebase-tools` Logged Out)**:
   - `npx -y firebase-tools@latest login:list --non-interactive` reports `! No authorized accounts, run "firebase login"`. Accordingly, the live `Deveshchavda207@gmail.com` document compatibility check and `firebase deploy --only firestore:rules` remain queued for the post-`P25` live deploy phase (`B6`).
+
+
+---
+
+## 19. Domain Retention, Secondary Redirect Removal & Safe Browsing Hardening (2026-12-30)
+- **User-Approved Decisions**:
+  1. Keep brand **AIO Calender MK2** and primary domain `aio-calender-mk2.vercel.app` (no repo/brand/domain rename; preserves shipped `v3.2.0` Windows `.exe` auth relay URL `https://aio-calender-mk2.vercel.app/desktop-auth.html`).
+  2. Remove the secondary `aio-calander-mk2.vercel.app` redirect from repository configs (`vercel.json`, `web/vercel.json`, `web/public/app-init.js`) and active `README.md` text (keeping dark-theme init in `app-init.js` intact).
+  3. Add crawler hygiene and static transparency pages to support Google Search Console URL-prefix verification and Safe Browsing review.
+- **Changes Applied**:
+  - `web/public/robots.txt`: Added `User-agent: *`, `Allow: /`, `Disallow: /desktop-auth.html`.
+  - `vercel.json` & `web/vercel.json`: Added `X-Robots-Tag: noindex, nofollow` exclusively to `/desktop-auth.html`; removed the `"redirects"` block for `aio-calander-mk2.vercel.app`.
+  - `web/public/app-init.js`: Removed the `window.location.replace` redirect block for `aio-calander-mk2.vercel.app` while preserving `localStorage.getItem('aio-theme')` dark-mode initialization.
+  - `web/public/about.html`, `web/public/privacy.html`, `web/public/info-page.css`: Added static, CSP-compliant pages (zero inline scripts/styles, zero external CDNs, dark/light-aware via `/app-init.js` and `color-scheme: light dark`, no personal emails or secrets) describing the app, Google Sign-In / Cloud Firestore data handling, zero ads/tracking/data selling, and RFC 8252 desktop loopback OAuth.
+  - `web/src/App.jsx` & `web/desktop-auth.html` (+ `web/src/desktop-auth.css`): Added minimal `About`, `Privacy`, and `GitHub` links at the bottom of the unauthenticated login card and a subtle `Privacy` link in `/desktop-auth.html`'s footer.
+  - `web/tests/configHeaders.test.js`: Strengthened `P10` (asserting no `redirects` block and no `aio-calander-mk2.vercel.app` reference, duplicate-header checks, `X-Robots-Tag` scoping), `Crawler hygiene` (RFC 9309 `robots.txt` parsing), and added static info page compliance & link checks.
+- **Historical Redirect Status Code Nuance**:
+  - Historical Section 1 (line 30) described `aio-calander-mk2.vercel.app` as a `301` redirect; in practice, the removed `vercel.json` rule used `"permanent": true` (which Vercel emits as `308 Permanent Redirect`), whereas the Vercel Dashboard domain-level redirect currently responds with `307 Temporary Redirect`.
+- **Remaining Manual Actions (Outside Repository)**:
+  - Manually remove `aio-calander-mk2.vercel.app` in **Vercel Dashboard** (Project -> Settings -> Domains) and **Firebase Console** (Authentication -> Settings -> Authorized Domains).
+  - Verify `https://aio-calender-mk2.vercel.app` via **Google Search Console** URL-prefix property and submit a **Safe Browsing** review if flagged.

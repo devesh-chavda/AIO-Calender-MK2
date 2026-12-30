@@ -130,3 +130,14 @@ body {
   color: #64748b;
   font-size: 0.75rem;
 }
+
+.footer-link {
+  color: #94a3b8;
+  text-decoration: none;
+}
+
+.footer-link:hover,
+.footer-link:focus-visible {
+  color: #cbd5e1;
+  text-decoration: underline;
+}

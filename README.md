@@ -13,7 +13,7 @@
 
 - **Latest GitHub Release (`v3.2.0`)**: [https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0](https://github.com/devesh-chavda/AIO-Calender-MK2/releases/tag/v3.2.0)
 - **Primary Web URL**: [https://aio-calender-mk2.vercel.app](https://aio-calender-mk2.vercel.app)
-- **Secondary Domain (Redirects to Primary)**: [https://aio-calander-mk2.vercel.app](https://aio-calander-mk2.vercel.app)
+- **About & Privacy**: [About](https://aio-calender-mk2.vercel.app/about.html) &bull; [Privacy Policy](https://aio-calender-mk2.vercel.app/privacy.html)
 - **Android Application ID**: `com.aiocalendermk2`
 
 ---
@@ -297,7 +297,7 @@ Outputs are copied automatically to:
 1. **Zero Secrets in Git or Vercel**: Keystore binaries (`*.keystore`, `*.jks`), `keystore.properties`, private credentials (`*.json`), and environment secrets (`.env*`) are strictly blocked by `.gitignore` and `.vercelignore`.
 2. **Authorized Account Isolation**: Testing and user data synchronization are strictly bound to the authorized project administrator account (`Deveshchavda207@gmail.com`).
 3. **Hardened Firestore Access Control**: Strict 9-field workspace allowlist, 6-key `notifSettings` validation, `uid`/`createdAt` immutability, `userId` regex & length checks, `email`/`photoURL` validation, and owner-only enforcement (`request.auth.uid == userId`). Verified with `223/223` dual-DB emulator tests and live unauthenticated `HTTP 403` enforcement.
-4. **Domain & Header Enforcement**: Primary production traffic is served from `aio-calender-mk2.vercel.app` with hardened `CSP`, `X-Frame-Options: DENY`, `nosniff`, `Permissions-Policy`, and `HSTS` headers; `aio-calander-mk2.vercel.app` redirects to the primary domain.
+4. **Domain & Header Enforcement**: Primary production traffic is served from `aio-calender-mk2.vercel.app` with hardened `CSP`, `X-Frame-Options: DENY`, `nosniff`, `Permissions-Policy`, `HSTS`, `robots.txt` crawler controls, and `X-Robots-Tag: noindex, nofollow` scoped to `/desktop-auth.html`.
 
 ---
 
